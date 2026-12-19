@@ -3,8 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.json" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Alles Klaus!" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="theme-color" content="#0d1620" />
   <title>Alles Klaus! – Catch Food</title>
 
@@ -1738,7 +1743,7 @@
         nextFreeUrl: "index.html?game-choose",
 
         roundDurationSec: 30,
-        targetScore: 30,
+        targetScore: 25,
         playerSpeedPxPerSec: 520,
 
         // Gewichtung der fallenden Items: Früchte häufig, Verfaultes mittel, Bomben am seltensten
@@ -1959,9 +1964,83 @@
         return 0.5;
       }
 
-      function playSfx(templateAudio) {
+      const sfxBufferCache = new Map();
+      const sfxLoadingUrls = new Set();
+      let sfxAudioCtx = null;
+      let lastFruitSfxTime = 0;
+
+      function getSfxAudioContext() {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!sfxAudioCtx) {
+          try {
+            sfxAudioCtx = new Ctx();
+          } catch (_) {
+            return null;
+          }
+        }
+        if (sfxAudioCtx.state === "suspended") {
+          sfxAudioCtx.resume().catch(function () {});
+        }
+        return sfxAudioCtx;
+      }
+
+      function preloadSfxBuffer(url) {
+        if (!url || sfxBufferCache.has(url) || sfxLoadingUrls.has(url)) return;
+        const ctxAudio = getSfxAudioContext();
+        if (!ctxAudio || typeof fetch !== "function") return;
+
+        sfxLoadingUrls.add(url);
+        fetch(url)
+          .then(function (res) { return res.ok ? res.arrayBuffer() : null; })
+          .then(function (arrBuf) {
+            if (!arrBuf) return null;
+            return ctxAudio.decodeAudioData(arrBuf.slice(0));
+          })
+          .then(function (decoded) {
+            if (decoded) sfxBufferCache.set(url, decoded);
+          })
+          .catch(function () {})
+          .finally(function () {
+            sfxLoadingUrls.delete(url);
+          });
+      }
+
+      [
+        SFX_CLICK_SRC,
+        SFX_ERROR_SRC,
+        CATCH_GAME_CONFIG.fruitSfxSrc,
+        CATCH_GAME_CONFIG.rottenSfxSrc,
+        CATCH_GAME_CONFIG.bombSfxSrc,
+        CATCH_GAME_CONFIG.winSfxSrc,
+        CATCH_GAME_CONFIG.finalWinSfxSrc
+      ].forEach(preloadSfxBuffer);
+
+      function playSfx(templateAudio, options) {
         const vol = getCurrentSfxVolume();
         if (vol <= 0) return;
+
+        const opts = options || {};
+        const src = (templateAudio && templateAudio.currentSrc) || (templateAudio && templateAudio.src) || "";
+        const ctxAudio = getSfxAudioContext();
+        const cachedBuf = src ? sfxBufferCache.get(src) : null;
+
+        if (ctxAudio && cachedBuf) {
+          try {
+            const source = ctxAudio.createBufferSource();
+            const gain = ctxAudio.createGain();
+            source.buffer = cachedBuf;
+            gain.gain.value = vol;
+            source.connect(gain);
+            gain.connect(ctxAudio.destination);
+            source.start(0);
+            return;
+          } catch (_) {}
+        }
+
+        if (src) preloadSfxBuffer(src);
+        if (opts.skipFallbackIfUncached) return;
+
         const sound = templateAudio.cloneNode();
         sound.muted = false;
         sound.volume = vol;
@@ -1970,7 +2049,12 @@
       }
 
       function playMenuClickSfx() { playSfx(sfxClickTemplate); }
-      function playFruitSfx() { playSfx(sfxFruitTemplate); }
+      function playFruitSfx() {
+        const now = performance.now();
+        if (now - lastFruitSfxTime < 90) return;
+        lastFruitSfxTime = now;
+        playSfx(sfxFruitTemplate, { skipFallbackIfUncached: true });
+      }
       function playRottenSfx() { playSfx(sfxRottenTemplate); }
       function playBombSfx() { playSfx(sfxBombTemplate); }
       function playWinSfx() { playSfx(sfxWinTemplate); }
@@ -2132,6 +2216,12 @@
 
       function unlockAndStartBgm() {
         bgmStarted = true;
+        getSfxAudioContext();
+        [
+          CATCH_GAME_CONFIG.fruitSfxSrc,
+          CATCH_GAME_CONFIG.rottenSfxSrc,
+          CATCH_GAME_CONFIG.bombSfxSrc
+        ].forEach(preloadSfxBuffer);
         syncMusicVolumeAndPlayback();
       }
 
