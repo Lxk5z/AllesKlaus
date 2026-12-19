@@ -1,9 +1,9 @@
 {
-  "id": "/",
+  "id": "/AllesKlaus/",
   "name": "Alles Klaus!",
   "short_name": "Alles Klaus!",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "/AllesKlaus/",
+  "scope": "/AllesKlaus/",
   "display": "standalone",
   "background_color": "#0d1620",
   "theme_color": "#0d1620",
