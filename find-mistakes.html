@@ -1,0 +1,2990 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0d1620" />
+  <title>Alles Klaus! – 360° Fehlersuche</title>
+
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      min-height: 100dvh;
+      overflow: hidden;
+      position: relative;
+      background: #0d1620;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #ffffff;
+      touch-action: manipulation;
+    }
+
+    /* =========================================================
+       1. SPIELFELD (Innenraum zwischen den Rahmen)
+       ========================================================= */
+    #gameArea {
+      position: fixed;
+      top: 13vh;
+      left: 5vw;
+      width: 90vw;
+      height: 78vh;
+      z-index: 10;
+      overflow: hidden;
+      background: #0a131f;
+      touch-action: none;
+    }
+
+    #panoCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #panoCanvas.is-dragging {
+      cursor: grabbing;
+    }
+
+    /* Oben rechts im Spielfeld (unter Schneerand): Gefunden-Zähler */
+    .spot-counter-hud {
+      position: fixed;
+      top: calc(19vh + 10px);
+      right: calc(5vw + 14px);
+      z-index: 40;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 18px;
+      border-radius: 999px;
+      background: rgba(15, 25, 38, 0.88);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(255, 216, 117, 0.55);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
+      font-size: clamp(14px, 1.9vw, 18px);
+      font-weight: 850;
+      color: #fff3c4;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .spot-counter-hud.is-pop {
+      transform: scale(1.1);
+    }
+
+    .spot-counter-hud__value {
+      color: #8ef0c2;
+      font-weight: 950;
+    }
+
+    /* Unten links im Spielfeld (über unterem Holzrahmen): + und - Zoom-Buttons */
+    .zoom-controls {
+      position: fixed;
+      bottom: calc(10vh + 14px);
+      left: calc(5vw + 14px);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: auto;
+    }
+
+    .zoom-btn {
+      width: clamp(46px, 6.4vh, 62px);
+      height: clamp(46px, 6.4vh, 62px);
+      border-radius: 16px;
+      border: 2px solid rgba(255, 224, 130, 0.68);
+      background: rgba(15, 25, 38, 0.88);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #ffe599;
+      font-size: clamp(24px, 3.4vh, 34px);
+      font-weight: 950;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+      transition: transform 85ms cubic-bezier(0.22, 1, 0.36, 1), filter 85ms ease, opacity 120ms ease;
+    }
+
+    .zoom-btn.is-pressed,
+    .zoom-btn:active {
+      transform: scale(0.9);
+      filter: brightness(1.15);
+    }
+
+    .zoom-btn:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+
+    /* =========================================================
+       2. RAHMEN-ELEMENTE (Panorama-Bilder, Überlänge abgeschnitten)
+       ========================================================= */
+    .frame-side {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      width: 5vw;
+      height: 100vh;
+      z-index: 20;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .frame-side--left { left: 0; }
+    .frame-side--right { right: 0; }
+
+    .frame-side__img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      display: block;
+    }
+
+    .frame-bottom {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100vw;
+      height: 10vh;
+      z-index: 25;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .frame-bottom__bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      pointer-events: none;
+      display: block;
+    }
+
+    .frame-top-snow {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      width: 100vw;
+      height: 19vh;
+      z-index: 30;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .frame-top-snow__img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: bottom center;
+      display: block;
+    }
+
+    /* =========================================================
+       3. TOP-BAR IN DER SCHNEESCHICHT (innerhalb der oberen 12vh)
+       ========================================================= */
+    .top-hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 12vh;
+      padding: 0 clamp(16px, 3.2vw, 44px);
+      z-index: 35;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .hud-icon-btn {
+      pointer-events: auto;
+      position: relative;
+      height: clamp(44px, 7.6vh, 76px);
+      width: clamp(44px, 7.6vh, 76px);
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+      transform: scale(1);
+      transition: transform 85ms cubic-bezier(0.22, 1, 0.36, 1), filter 85ms ease;
+    }
+
+    .hud-icon-btn__img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      pointer-events: none;
+      filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.25));
+    }
+
+    .hud-icon-btn.is-pressed,
+    .hud-icon-btn:active {
+      transform: translate3d(0, 2px, 0) scale(0.92);
+      filter: brightness(0.9);
+    }
+
+    #btnHome { touch-action: none; }
+
+    #btnHome .home-hold-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 90ms ease-out;
+      background: conic-gradient(
+        from 0deg at 50% 50%,
+        rgba(4, 78, 22, 0.88) var(--hold-deg, 0deg),
+        rgba(4, 78, 22, 0) var(--hold-deg, 0deg)
+      );
+      -webkit-mask-image: var(--home-mask-url);
+      mask-image: var(--home-mask-url);
+      -webkit-mask-repeat: no-repeat;
+      mask-repeat: no-repeat;
+      -webkit-mask-position: center;
+      mask-position: center;
+      -webkit-mask-size: contain;
+      mask-size: contain;
+    }
+
+    #btnHome .hud-icon-btn__img {
+      transform: scale(var(--hold-scale, 1));
+      transition: transform 80ms ease-out;
+    }
+
+    #btnHome.is-holding .hud-icon-btn__img { transition: none; }
+    #btnHome.is-holding .home-hold-overlay { opacity: 1; }
+
+    .game-title {
+      margin: 0;
+      text-align: center;
+      font-size: clamp(22px, 4.4vh, 48px);
+      font-weight: 900;
+      letter-spacing: 0.01em;
+      color: #c8101e;
+      text-shadow:
+        0 2px 0 rgba(255, 255, 255, 0.85),
+        0 4px 10px rgba(0, 0, 0, 0.2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 0 8px;
+    }
+
+    /* =========================================================
+       4. TUTORIAL-FENSTER IM UNTEREN HOLZBRETT (10vh)
+       ========================================================= */
+    .tutorial-box {
+      position: relative;
+      z-index: 2;
+      width: min(88vw, 980px);
+      min-height: 76%;
+      max-height: 92%;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: stretch;
+      background: rgba(62, 34, 15, 0.86);
+      border: 2.5px solid #1d0f06;
+      border-radius: 6px;
+      box-shadow:
+        0 3px 10px rgba(0, 0, 0, 0.5),
+        inset 0 1px 0 rgba(255, 224, 185, 0.18);
+      overflow: hidden;
+    }
+
+    .tutorial-box__label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 clamp(8px, 1.8vw, 24px);
+      border-right: 2.5px solid #1d0f06;
+      font-size: clamp(11px, min(2.2vh, 3.2vw), 24px);
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #ffffff;
+      text-shadow: 0 2px 4px rgba(0, 0, 0, 0.7);
+      white-space: nowrap;
+    }
+
+    .tutorial-box__text {
+      display: flex;
+      align-items: center;
+      padding: 2px clamp(8px, 1.5vw, 20px);
+      font-size: clamp(9.5px, min(1.65vh, 2.45vw), 17px);
+      font-weight: 500;
+      line-height: 1.15;
+      color: #f7efe6;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+      overflow-y: auto;
+      overflow-x: hidden;
+      word-break: break-word;
+      hyphens: auto;
+    }
+
+    /* =========================================================
+       5. GAMEVORSTELLUNGS-LAYER (ANIMATIONEN + PREVIEW-SFX)
+       ========================================================= */
+    #gameIntroOverlay {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      min-height: 100dvh;
+      z-index: 90000;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 1;
+      pointer-events: all;
+      transition: opacity 450ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #gameIntroOverlay.is-exiting {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #gameIntroOverlay.is-hidden { display: none; }
+
+    /* =========================================================
+       4b. LADEBILDSCHIRM (MAX. 7s + SICHERES AUSBLENDEN)
+       ========================================================= */
+    #akLoadingScreen {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      min-height: 100dvh;
+      z-index: 950000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding-top: 34vh;
+      background: radial-gradient(circle at center, #191919 0%, #000000 100%);
+      opacity: 1;
+      visibility: visible;
+      pointer-events: all;
+      transition: opacity 350ms ease-out;
+    }
+
+    #akLoadingScreen.is-hiding {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #akLoadingScreen.is-hidden {
+      display: none !important;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .ak-start-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 940000;
+      display: none;
+      width: 100vw;
+      height: 100vh;
+      min-height: 100dvh;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      border: 0;
+      background: radial-gradient(circle at center, #191919 0%, #000000 100%);
+      transition: opacity 350ms ease-out;
+      cursor: pointer;
+    }
+
+    .ak-start-gate.is-visible {
+      display: flex;
+    }
+
+    .ak-start-gate.is-exiting {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .ak-start-gate__img {
+      display: block;
+      max-width: min(88vw, 1000px);
+      max-height: 88dvh;
+      object-fit: contain;
+    }
+
+    .ak-start-gate__img.is-unavailable {
+      display: none;
+    }
+
+    .ak-start-gate__fallback {
+      display: none;
+      color: #fff;
+      font: 700 clamp(28px, 5vw, 56px) system-ui, sans-serif;
+      text-align: center;
+    }
+
+    .ak-start-gate__img.is-unavailable + .ak-start-gate__fallback {
+      display: block;
+    }
+
+    .ak-loading-spinner {
+      --color-1: #00BB26;
+      --color-2: #ff3d00;
+      --size: 3.8px;
+
+      position: relative;
+      transform: rotateZ(45deg);
+      perspective: calc(1000 * var(--size));
+      border-radius: 50%;
+      width: calc(48 * var(--size));
+      height: calc(48 * var(--size));
+      color: var(--color-1);
+      flex-shrink: 0;
+    }
+
+    .ak-loading-spinner::before,
+    .ak-loading-spinner::after {
+      content: '';
+      display: block;
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: inherit;
+      height: inherit;
+      border-radius: 50%;
+      transform: rotateX(70deg);
+      animation: 1s spin linear infinite;
+    }
+
+    .ak-loading-spinner::after {
+      color: var(--color-2);
+      transform: rotateY(70deg);
+      animation-delay: 0.4s;
+    }
+
+    @keyframes spin {
+      0%,
+      100% { box-shadow: 0.2em 0 0 0 currentcolor; }
+      12% { box-shadow: 0.2em 0.2em 0 0 currentcolor; }
+      25% { box-shadow: 0 0.2em 0 0 currentcolor; }
+      37% { box-shadow: -0.2em 0.2em 0 0 currentcolor; }
+      50% { box-shadow: -0.2em 0 0 0 currentcolor; }
+      62% { box-shadow: -0.2em -0.2em 0 0 currentcolor; }
+      75% { box-shadow: 0 -0.2em 0 0 currentcolor; }
+      87% { box-shadow: 0.2em -0.2em 0 0 currentcolor; }
+    }
+
+    #akLoadingMessage {
+      margin-top: 56px;
+      max-width: min(88vw, 860px);
+      padding: 0 20px;
+      text-align: center;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: clamp(32px, 4.4vw, 46px);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      line-height: 1.25;
+      color: rgba(255, 255, 255, 0.94);
+      text-shadow: 0 3px 14px rgba(0, 0, 0, 0.85);
+    }
+
+    /* Intro-Animationen erst starten, wenn das Gate offen ist */
+    #gameIntroOverlay:not(.is-gate-open) .intro-sunburst,
+    #gameIntroOverlay:not(.is-gate-open) .intro-sparkle,
+    #gameIntroOverlay:not(.is-gate-open) .intro-square-frame::before {
+      animation-play-state: paused !important;
+    }
+
+    .intro-bg-layer {
+      position: absolute;
+      inset: -4%;
+      width: 108%;
+      height: 108%;
+      z-index: 1;
+      pointer-events: none;
+      transform: scale(1.06);
+      transition: transform 3600ms ease-out, filter 500ms ease;
+    }
+
+    #gameIntroOverlay.is-active .intro-bg-layer { transform: scale(1); }
+
+    #gameIntroOverlay.is-exiting .intro-bg-layer {
+      transform: scale(1.08);
+      filter: blur(8px) brightness(0.65);
+    }
+
+    .intro-bg-tint {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 50% 44%, rgba(28, 48, 72, 0.45) 0%, rgba(13, 22, 32, 0.94) 72%, rgba(7, 12, 18, 0.99) 100%),
+        linear-gradient(180deg, #0d1620 0%, #091018 100%);
+      pointer-events: none;
+    }
+
+    .intro-fx-stage {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .intro-sunburst {
+      position: absolute;
+      left: 50%;
+      top: 44%;
+      width: min(110vmax, 1200px);
+      height: min(110vmax, 1200px);
+      transform: translate(-50%, -50%) scale(0.3) rotate(0deg);
+      border-radius: 50%;
+      background: repeating-conic-gradient(
+        from 0deg,
+        rgba(255, 226, 138, 0.14) 0deg 10deg,
+        rgba(255, 255, 255, 0.02) 10deg 20deg
+      );
+      -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.9) 10%, transparent 68%);
+      mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.9) 10%, transparent 68%);
+      opacity: 0;
+      transition: opacity 550ms ease-out, transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    #gameIntroOverlay.is-revealing .intro-sunburst {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1) rotate(25deg);
+      animation: introSpinSlow 16s linear infinite;
+    }
+
+    #gameIntroOverlay.is-exiting .intro-sunburst {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(1.35) rotate(85deg);
+    }
+
+    @keyframes introSpinSlow {
+      0% { transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+      100% { transform: translate(-50%, -50%) scale(1) rotate(360deg); }
+    }
+
+    .intro-orb {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      opacity: 0;
+      filter: blur(1px);
+      transition: opacity 450ms ease, transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #gameIntroOverlay.is-revealing .intro-orb { opacity: 0.85; }
+    #gameIntroOverlay.is-exiting .intro-orb { opacity: 0; transform: scale(0.2) !important; }
+
+    .intro-sparkle {
+      position: absolute;
+      width: var(--sp-size, 10px);
+      height: var(--sp-size, 10px);
+      border-radius: 999px;
+      background: #fff6cf;
+      box-shadow: 0 0 12px rgba(255, 224, 130, 0.95), 0 0 24px rgba(255, 110, 110, 0.55);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #gameIntroOverlay.is-revealing .intro-sparkle {
+      animation: introSparkleFloat var(--sp-dur, 2.8s) ease-in-out var(--sp-delay, 0s) infinite;
+    }
+
+    #gameIntroOverlay.is-exiting .intro-sparkle {
+      opacity: 0 !important;
+      animation: none;
+    }
+
+    @keyframes introSparkleFloat {
+      0%, 100% {
+        opacity: 0.15;
+        transform: translate3d(0, 0, 0) scale(0.6);
+      }
+      50% {
+        opacity: 0.95;
+        transform: translate3d(var(--sp-dx, 14px), var(--sp-dy, -24px), 0) scale(1.35);
+      }
+    }
+
+    .intro-content-stage {
+      position: relative;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(14px, 2.4vh, 26px);
+      padding: 20px;
+      max-width: 92vw;
+    }
+
+    .intro-square-frame {
+      position: relative;
+      width: clamp(150px, 26vmin, 270px);
+      aspect-ratio: 1 / 1;
+      border-radius: 28px;
+      padding: 8px;
+      background: linear-gradient(135deg, rgba(255, 232, 163, 0.78), rgba(255, 92, 92, 0.52), rgba(110, 235, 165, 0.65));
+      box-shadow:
+        0 20px 50px rgba(0, 0, 0, 0.65),
+        0 0 32px rgba(255, 214, 117, 0.35);
+      opacity: 0;
+      transform: translateY(48px) scale(0.62) rotate(-10deg);
+      transition:
+        opacity 480ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 650ms cubic-bezier(0.18, 1.25, 0.32, 1);
+    }
+
+    .intro-square-frame::before {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border-radius: 31px;
+      background: linear-gradient(120deg, transparent 20%, rgba(255, 255, 255, 0.75) 50%, transparent 80%);
+      background-size: 220% 220%;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #gameIntroOverlay.is-revealing .intro-square-frame {
+      opacity: 1;
+      transform: translateY(0) scale(1) rotate(0deg);
+    }
+
+    #gameIntroOverlay.is-revealing .intro-square-frame::before {
+      opacity: 0.7;
+      animation: introShineSweep 2.4s ease-in-out 0.25s infinite;
+    }
+
+    #gameIntroOverlay.is-exiting .intro-square-frame {
+      opacity: 0;
+      transform: translateY(-42px) scale(0.76) rotate(8deg);
+      transition:
+        opacity 320ms ease-in,
+        transform 380ms cubic-bezier(0.55, 0, 0.85, 0.35);
+    }
+
+    @keyframes introShineSweep {
+      0% { background-position: 180% 0%; }
+      50% { background-position: -40% 100%; }
+      100% { background-position: 180% 0%; }
+    }
+
+    .intro-square-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 21px;
+      overflow: hidden;
+      background: #132233;
+      position: relative;
+    }
+
+    .intro-square-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .intro-classic-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 22px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(255, 224, 130, 0.55);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+      font-size: clamp(16px, 2.5vw, 26px);
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #ffe599;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+      opacity: 0;
+      transform: translateY(24px) scale(0.82) skewX(-8deg);
+      transition:
+        opacity 420ms cubic-bezier(0.22, 1, 0.36, 1) 260ms,
+        transform 560ms cubic-bezier(0.18, 1.25, 0.32, 1) 260ms;
+    }
+
+    .intro-classic-tag.is-hidden-mode { display: none !important; }
+
+    #gameIntroOverlay.is-revealing .intro-classic-tag {
+      opacity: 1;
+      transform: translateY(0) scale(1) skewX(0deg);
+    }
+
+    #gameIntroOverlay.is-exiting .intro-classic-tag {
+      opacity: 0;
+      transform: translateX(-48px) scale(0.88);
+      transition: opacity 280ms ease-in, transform 320ms ease-in;
+    }
+
+    .intro-game-title-box {
+      padding: clamp(12px, 2vh, 20px) clamp(24px, 4.5vw, 48px);
+      border-radius: 20px;
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      box-shadow:
+        0 16px 40px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      opacity: 0;
+      transform: translateY(36px) scale(0.84);
+      transition:
+        opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) 460ms,
+        transform 620ms cubic-bezier(0.18, 1.22, 0.32, 1) 460ms;
+    }
+
+    #gameIntroOverlay.is-revealing .intro-game-title-box {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    #gameIntroOverlay.is-exiting .intro-game-title-box {
+      opacity: 0;
+      transform: translateY(32px) scale(0.9);
+      transition: opacity 320ms ease-in 60ms, transform 360ms ease-in 60ms;
+    }
+
+    .intro-game-title-text {
+      margin: 0;
+      font-size: clamp(28px, 5.2vw, 62px);
+      font-weight: 950;
+      letter-spacing: 0.02em;
+      line-height: 1.08;
+      text-align: center;
+      color: #ffffff;
+      text-shadow:
+        0 4px 16px rgba(0, 0, 0, 0.85),
+        0 0 28px rgba(255, 214, 117, 0.32);
+    }
+
+    /* =========================================================
+       6. GEWINNER- / FINAL-RESULT-LAYER
+       ========================================================= */
+    #gameWinOverlay {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      min-height: 100dvh;
+      z-index: 91000;
+      overflow: hidden;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #gameWinOverlay.is-mounted { display: flex; }
+    #gameWinOverlay.is-visible { opacity: 1; pointer-events: all; }
+
+    .win-bg-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background:
+        radial-gradient(circle at 50% 32%, rgba(255, 210, 95, 0.22) 0%, rgba(22, 42, 66, 0.94) 62%, rgba(7, 12, 18, 0.99) 100%),
+        linear-gradient(180deg, rgba(10, 18, 28, 0.95) 0%, rgba(6, 10, 16, 0.99) 100%);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      pointer-events: none;
+    }
+
+    .win-fx-stage {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .win-sunburst {
+      position: absolute;
+      left: 50%;
+      top: 28%;
+      width: min(120vmax, 1300px);
+      height: min(120vmax, 1300px);
+      transform: translate(-50%, -50%) scale(0.35) rotate(0deg);
+      border-radius: 50%;
+      background: repeating-conic-gradient(
+        from 0deg,
+        rgba(255, 224, 122, 0.16) 0deg 10deg,
+        rgba(46, 204, 113, 0.04) 10deg 20deg
+      );
+      -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.92) 8%, transparent 68%);
+      mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.92) 8%, transparent 68%);
+      opacity: 0;
+      transition: opacity 600ms ease-out, transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    #gameWinOverlay.is-revealing .win-sunburst {
+      opacity: 1;
+      animation: introSpinSlow 18s linear infinite;
+    }
+
+    #gameWinOverlay.is-revealing .intro-orb { opacity: 0.85; }
+
+    #gameWinOverlay.is-revealing .intro-sparkle {
+      animation: introSparkleFloat var(--sp-dur, 2.8s) ease-in-out var(--sp-delay, 0s) infinite;
+    }
+
+    .win-content-stage {
+      position: relative;
+      z-index: 5;
+      width: min(94vw, 1180px);
+      max-height: 94dvh;
+      padding: clamp(12px, 2.2vh, 24px) clamp(14px, 2.5vw, 28px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(10px, 1.8vh, 18px);
+    }
+
+    .win-hero-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(14px, 2.6vw, 30px);
+    }
+
+    .win-emblem-cluster {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transform: translateY(34px) scale(0.65) rotate(-8deg);
+      transition:
+        opacity 480ms cubic-bezier(0.22, 1, 0.36, 1) 80ms,
+        transform 660ms cubic-bezier(0.18, 1.26, 0.32, 1) 80ms;
+    }
+
+    #gameWinOverlay.is-revealing .win-emblem-cluster {
+      opacity: 1;
+      transform: translateY(0) scale(1) rotate(0deg);
+    }
+
+    .win-square-frame {
+      width: clamp(92px, 15vmin, 146px);
+      aspect-ratio: 1 / 1;
+      border-radius: 22px;
+      padding: 6px;
+      background: linear-gradient(135deg, rgba(255, 232, 163, 0.85), rgba(46, 204, 113, 0.72), rgba(255, 190, 11, 0.85));
+      box-shadow:
+        0 14px 36px rgba(0, 0, 0, 0.65),
+        0 0 26px rgba(255, 214, 117, 0.4);
+    }
+
+    .win-square-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #132233;
+    }
+
+    .win-square-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .win-trophy-badge {
+      position: relative;
+      margin-left: -18px;
+      margin-top: 26px;
+      width: clamp(66px, 11vmin, 102px);
+      height: clamp(66px, 11vmin, 102px);
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #3a2a08 0%, #140e04 100%);
+      border: 3px solid #ffd875;
+      box-shadow:
+        0 12px 28px rgba(0, 0, 0, 0.7),
+        0 0 24px rgba(255, 216, 117, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: scale(0.4) rotate(22deg);
+      transition: transform 700ms cubic-bezier(0.18, 1.35, 0.32, 1) 220ms;
+    }
+
+    #gameWinOverlay.is-revealing .win-trophy-badge {
+      transform: scale(1) rotate(0deg);
+      animation: winTrophyFloat 2.8s ease-in-out 0.9s infinite;
+    }
+
+    @keyframes winTrophyFloat {
+      0%, 100% { transform: translateY(0) rotate(-3deg) scale(1); }
+      50% { transform: translateY(-6px) rotate(3deg) scale(1.06); }
+    }
+
+    .win-title-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    @media (max-width: 640px) {
+      .win-title-stack { align-items: center; }
+    }
+
+    .win-status-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 18px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.66);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(110, 235, 165, 0.65);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+      font-size: clamp(13px, 1.9vw, 20px);
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #8ef0c2;
+      opacity: 0;
+      transform: translateX(30px) scale(0.86);
+      transition:
+        opacity 440ms cubic-bezier(0.22, 1, 0.36, 1) 200ms,
+        transform 560ms cubic-bezier(0.18, 1.25, 0.32, 1) 200ms;
+    }
+
+    #gameWinOverlay.is-revealing .win-status-tag {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+    }
+
+    .win-game-title-box {
+      padding: clamp(10px, 1.5vh, 16px) clamp(20px, 3vw, 36px);
+      border-radius: 18px;
+      background: rgba(0, 0, 0, 0.66);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 2px solid rgba(255, 224, 130, 0.38);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.65);
+      opacity: 0;
+      transform: translateY(24px) scale(0.88);
+      transition:
+        opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) 300ms,
+        transform 600ms cubic-bezier(0.18, 1.22, 0.32, 1) 300ms;
+    }
+
+    #gameWinOverlay.is-revealing .win-game-title-box {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .win-game-title-text {
+      margin: 0;
+      font-size: clamp(22px, 3.8vw, 44px);
+      font-weight: 950;
+      letter-spacing: 0.02em;
+      line-height: 1.08;
+      color: #ffffff;
+      text-shadow:
+        0 3px 14px rgba(0, 0, 0, 0.85),
+        0 0 24px rgba(255, 214, 117, 0.35);
+    }
+
+    .win-solution-panel {
+      width: 100%;
+      padding: clamp(12px, 1.8vh, 18px) clamp(14px, 2vw, 22px);
+      border-radius: 22px;
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 2px solid rgba(255, 216, 117, 0.45);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.68);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      opacity: 0;
+      transform: translateY(34px) scale(0.92);
+      transition:
+        opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) 420ms,
+        transform 660ms cubic-bezier(0.18, 1.2, 0.32, 1) 420ms;
+    }
+
+    #gameWinOverlay.is-revealing .win-solution-panel {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .win-solution-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 4px;
+      font-size: clamp(13px, 1.7vw, 17px);
+      font-weight: 800;
+      color: #ffe599;
+      letter-spacing: 0.03em;
+    }
+
+    .win-solution-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 8px;
+      max-height: 28vh;
+      overflow-y: auto;
+    }
+
+    .win-spot-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: rgba(142, 240, 194, 0.12);
+      border: 1px solid rgba(142, 240, 194, 0.38);
+      font-size: clamp(12px, 1.5vw, 14px);
+      font-weight: 700;
+      color: #e9fff4;
+    }
+
+    .win-spot-chip__num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: #27ae60;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+
+    .win-continue-btn {
+      margin-top: 2px;
+      padding: clamp(12px, 1.8vh, 18px) clamp(34px, 5vw, 60px);
+      border-radius: 18px;
+      border: 2.5px solid #b7f7d4;
+      background: linear-gradient(135deg, #27ae60 0%, #167a3f 100%);
+      color: #ffffff;
+      font-size: clamp(20px, 2.8vw, 28px);
+      font-weight: 950;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow:
+        0 12px 28px rgba(0, 0, 0, 0.6),
+        0 0 24px rgba(46, 204, 113, 0.45);
+      opacity: 0;
+      transform: translateY(26px) scale(0.86);
+      transition:
+        opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) 560ms,
+        transform 580ms cubic-bezier(0.18, 1.25, 0.32, 1) 560ms,
+        filter 90ms ease;
+    }
+
+    #gameWinOverlay.is-revealing .win-continue-btn {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .win-continue-btn.is-pressed,
+    .win-continue-btn:active {
+      transform: translateY(2px) scale(0.94) !important;
+      filter: brightness(0.92);
+    }
+
+    #screenFadeBlack {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      min-height: 100dvh;
+      z-index: 999999;
+      background: #000000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 500ms ease-in-out;
+    }
+
+    #screenFadeBlack.is-fading-to-black {
+      opacity: 1;
+      pointer-events: all;
+    }
+  </style>
+</head>
+<body>
+  <!-- 1. Spielfeld (360° Panorama-Canvas) -->
+  <main id="gameArea" aria-label="Spielfeld">
+    <canvas id="panoCanvas"></canvas>
+  </main>
+
+  <!-- Oben rechts: Gefunden-Leiste -->
+  <div class="spot-counter-hud" id="spotCounterHud" aria-live="polite">
+    <span>Gefunden: <span class="spot-counter-hud__value" id="hudFoundText">0/6</span></span>
+  </div>
+
+  <!-- Unten links: + und - Zoom-Buttons -->
+  <div class="zoom-controls" aria-label="Zoom-Steuerung">
+    <button type="button" class="zoom-btn" id="btnZoomIn" aria-label="Hineinzoomen">+</button>
+    <button type="button" class="zoom-btn" id="btnZoomOut" aria-label="Herauszoomen">−</button>
+  </div>
+
+  <!-- 2. Linker & rechter Holzrahmen (je 5% Breite) -->
+  <div class="frame-side frame-side--left" aria-hidden="true">
+    <img id="imgWoodLeft" class="frame-side__img" src="assets/frame-wood-side.png" alt="" />
+  </div>
+  <div class="frame-side frame-side--right" aria-hidden="true">
+    <img id="imgWoodRight" class="frame-side__img" src="assets/frame-wood-side.png" alt="" />
+  </div>
+
+  <!-- 3. Unterer Holzrahmen (10% Höhe) + Tutorial-Fenster -->
+  <footer class="frame-bottom">
+    <img id="imgWoodBottom" class="frame-bottom__bg" src="assets/frame-wood-bottom.png" alt="" />
+
+    <section class="tutorial-box" aria-label="Spielanleitung">
+      <div class="tutorial-box__label">TUTORIAL</div>
+      <div class="tutorial-box__text" id="tutorialText">
+        Ziehen: 360° umsehen.   Zoomen: + / − oder 2 Finger.   Finde alle 10 Fehler im Bild!
+      </div>
+    </section>
+  </footer>
+
+  <!-- 4. Obere Schneeschicht (19% Höhe Bild, oberste 12% als Kopfbereich) -->
+  <div class="frame-top-snow" aria-hidden="true">
+    <img id="imgSnowTop" class="frame-top-snow__img" src="assets/frame-snow-top.png" alt="" />
+  </div>
+
+  <!-- 5. Top-HUD: Home-Haus links, Spieltitel mittig, Einstellungen-Zahnrad rechts -->
+  <header class="top-hud">
+    <button type="button" id="btnHome" class="hud-icon-btn" aria-label="Zurück zum Hauptmenü">
+      <img id="imgHomeIcon" class="hud-icon-btn__img" src="assets/icon-home.png" alt="Startseite" />
+    </button>
+
+    <h1 class="game-title" id="gameTitleText">360° Fehler</h1>
+
+    <button type="button" id="btnGameSettings" class="hud-icon-btn" aria-label="Einstellungen öffnen">
+      <img id="imgSettingsIcon" class="hud-icon-btn__img" src="assets/icon-settings.png" alt="Einstellungen" />
+    </button>
+  </header>
+
+  <!-- 6. Gamevorstellungs-Layer -->
+  <div id="akLoadingScreen" role="status" aria-live="polite" aria-label="Spiel wird geladen">
+    <div class="ak-loading-spinner" aria-hidden="true"></div>
+    <p id="akLoadingMessage">Inhalt wird gesucht...</p>
+  </div>
+  <button type="button" id="akStartGate" class="ak-start-gate" aria-label="Einmal tippen, um fortzufahren" aria-hidden="true">
+    <img class="ak-start-gate__img" src="assets/click-to-start.png" alt="" />
+    <span class="ak-start-gate__fallback">Einmal tippen, um fortzufahren</span>
+  </button>
+  <script>
+    (function setupStartGate() {
+      const gate = document.getElementById("akStartGate");
+      const image = gate && gate.querySelector(".ak-start-gate__img");
+      if (!gate) return;
+
+      if (image) {
+        image.addEventListener("error", function () {
+          image.classList.add("is-unavailable");
+        }, { once: true });
+      }
+
+      window.addEventListener("ak:loading-dismissed", function () {
+        gate.classList.add("is-visible");
+        gate.setAttribute("aria-hidden", "false");
+      }, { once: true });
+
+      gate.addEventListener("click", function () {
+        gate.classList.add("is-exiting");
+        gate.setAttribute("aria-hidden", "true");
+        window.dispatchEvent(new CustomEvent("ak:interaction-ready"));
+        window.setTimeout(function () {
+          gate.classList.remove("is-visible", "is-exiting");
+        }, 350);
+      }, { once: true });
+    })();
+  </script>
+  <section id="gameIntroOverlay" aria-label="Spielvorstellung" aria-hidden="false">
+    <div class="intro-bg-layer">
+      <div class="intro-bg-tint"></div>
+    </div>
+
+    <div class="intro-fx-stage" id="introFxStage" aria-hidden="true">
+      <div class="intro-sunburst"></div>
+    </div>
+
+    <div class="intro-content-stage" id="introContentStage">
+      <div class="intro-square-frame" id="introSquareFrame">
+        <div class="intro-square-inner">
+          <img id="introGameSquareImg" class="intro-square-img" src="assets/game-360-spot-square.png" alt="360° Fehlersuche" />
+        </div>
+      </div>
+
+      <div class="intro-classic-tag" id="introClassicTag">Spiel 1/6</div>
+
+      <div class="intro-game-title-box" id="introGameTitleBox">
+        <h2 class="intro-game-title-text" id="introGameTitleText">360° Fehler</h2>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Gewinner- / Final-Result-Layer -->
+  <section id="gameWinOverlay" aria-label="Spiel abgeschlossen" aria-hidden="true">
+    <div class="win-bg-layer"></div>
+
+    <div class="win-fx-stage" id="winFxStage" aria-hidden="true">
+      <div class="win-sunburst"></div>
+    </div>
+
+    <div class="win-content-stage">
+      <div class="win-hero-row">
+        <div class="win-emblem-cluster">
+          <div class="win-square-frame">
+            <div class="win-square-inner">
+              <img id="winGameSquareImg" class="win-square-img" src="assets/game-360-spot-square.png" alt="360° Fehlersuche" />
+            </div>
+          </div>
+
+          <div class="win-trophy-badge" aria-hidden="true">
+            <svg width="58%" height="58%" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M18 10H46V24C46 31.732 39.732 38 32 38C24.268 38 18 31.732 18 24V10Z" fill="#FFD875" stroke="#FFF4C2" stroke-width="3"/>
+              <path d="M18 14H10C10 22 13.5 26 18 26" stroke="#FFD875" stroke-width="4" stroke-linecap="round"/>
+              <path d="M46 14H54C54 22 50.5 26 46 26" stroke="#FFD875" stroke-width="4" stroke-linecap="round"/>
+              <rect x="28" y="38" width="8" height="11" fill="#F4B942"/>
+              <rect x="20" y="49" width="24" height="6" rx="3" fill="#FFD875"/>
+              <path d="M32 16L34.2 20.6L39.2 21.3L35.6 24.8L36.5 29.8L32 27.4L27.5 29.8L28.4 24.8L24.8 21.3L29.8 20.6L32 16Z" fill="#FFF7D6"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="win-title-stack">
+          <div class="win-status-tag" id="winStatusTag">Alle 10 Fehler gefunden!</div>
+          <div class="win-game-title-box">
+            <h2 class="win-game-title-text" id="winGameTitleText">360° Fehler</h2>
+          </div>
+        </div>
+      </div>
+
+      <div class="win-solution-panel" aria-label="Gefundene Fehler">
+        <div class="win-solution-header">
+          <span id="winSolutionHeading">ALLE 10 FEHLER ENTDECKT</span>
+          <span id="winSolutionMeta">10 / 10 GEFUNDEN</span>
+        </div>
+        <div id="winSolutionContainer" class="win-solution-grid"></div>
+      </div>
+
+      <button type="button" class="win-continue-btn" id="btnWinContinue">Weiter</button>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =========================================================
+      // 0. ZENTRALE KONFIGURATION (360°-FEHLERSUCHE)
+      // =========================================================
+      const SPOT_GAME_CONFIG = {
+        gameTitle: "360° Fehler",
+        tutorialText: "Ziehen: 360° umsehen.   Zoomen: + / − oder 2 Finger.   Finde alle 10 Fehler im Bild!",
+        gameLogoSrc: "assets/game-360-spot-square.png",
+        bgmSrc: "assets/music-360-spot.mp3",
+        winBgmSrc: "assets/music-sterne-glitzern.mp3",
+        previewSfxSrc: "assets/sfx-game-preview.mp3",
+        winSfxSrc: "assets/sfx-check-win.mp3",
+        foundSfxSrc: "assets/sfx-checkpoint.mp3",
+        wrongSfxSrc: "assets/sfx-menu-button-click-error.mp3",
+        nextClassicUrl: "catch-food.html",
+        nextFreeUrl: "index.html?game-choose",
+
+        // Dein Platzhalter-Panorama (8121x2340) – passt sich später automatisch JEDEM Seitenverhältnis an!
+        panoramaSrc: "assets/panorama-placeholder.jpg",
+
+        // TEST-MODUS: Solange true, siehst du alle 10 unentdeckten Test-Spots gestrichelt auf dem Bild
+        // und kannst per Tipp/Klick direkt neue UV-Koordinaten ablesen. Fürs finale Spiel auf false setzen!
+        debugShowAllSpots: false,
+
+        // r controls each spot's displayed circle and hit area; u/v are normalized panorama coordinates.
+        // Funktioniert exakt gleich, egal ob das Bild 8121x2340, 6000x3000 oder 4096x2048 px groß ist!
+        spots: [
+          { id: 1, label: "[1] Klavier fehlt",     u: 0.039, v: 0.618, r: 0.055 },
+          { id: 2, label: "[2] Neuer Rauchmelder",        u: 0.118, v: 0.204, r: 0.036 },
+          { id: 3, label: "[3] Kranz am Karmin",   u: 0.214, v: 0.473, r: 0.055 },
+          { id: 4, label: "[4] Fehlender Lautsprecher",       u: 0.369, v: 0.481, r: 0.036 },
+          { id: 5, label: "[5] Ventilator Farbe",           u: 0.406, v: 0.372, r: 0.07 },
+          { id: 6, label: "[6] Geschenke",     u: 0.391, v: 0.660, r: 0.06 },
+          { id: 7, label: "[7] Sitzkissen Farbe",      u: 0.656, v: 0.694, r: 0.045 },
+          { id: 8, label: "[8] Wanduhr",       u: 0.699, v: 0.520, r: 0.03 },
+          { id: 9, label: "[9] Stehlampe Farbe",      u: 0.829, v: 0.532, r: 0.04 },
+          { id: 10, label: "[10] Wandbild Farbe",      u: 0.941, v: 0.517, r: 0.09 }
+        ]
+      };
+
+      // =========================================================
+      // 1. FALLBACK-GRAFIKEN FÜR RAHMEN, ICONS & LOGO
+      // =========================================================
+      function svgDataUrl(svg) {
+        return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg.trim());
+      }
+
+      function attachFallback(imgEl, fallbackUrl) {
+        if (!imgEl) return;
+        imgEl.addEventListener("error", function () {
+          if (imgEl.dataset.fallbackApplied) return;
+          imgEl.dataset.fallbackApplied = "true";
+          imgEl.src = fallbackUrl;
+        });
+      }
+
+      const woodSideFallback = svgDataUrl(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="120" height="1000" viewBox="0 0 120 1000">
+          <rect width="120" height="1000" fill="#8b4f24"/>
+          <line x1="60" y1="0" x2="60" y2="1000" stroke="#4a260d" stroke-width="4"/>
+          <rect x="2" y="2" width="116" height="996" fill="none" stroke="#361b08" stroke-width="4"/>
+        </svg>
+      `);
+
+      const woodBottomFallback = svgDataUrl(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="140" viewBox="0 0 1600 140">
+          <rect width="1600" height="140" fill="#8b4f24"/>
+          <line x1="0" y1="46" x2="1600" y2="46" stroke="#4a260d" stroke-width="3"/>
+          <line x1="0" y1="94" x2="1600" y2="94" stroke="#4a260d" stroke-width="3"/>
+          <rect x="2" y="2" width="1596" height="136" fill="none" stroke="#361b08" stroke-width="4"/>
+        </svg>
+      `);
+
+      const snowTopFallback = svgDataUrl(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="240" viewBox="0 0 1600 240" preserveAspectRatio="none">
+          <path d="M0,0 L1600,0 L1600,175 Q1480,225 1350,175 T1080,175 T800,175 T520,175 T250,175 Q120,225 0,175 Z" fill="#cbe0f5"/>
+          <path d="M0,0 L1600,0 L1600,152 Q1480,202 1350,152 T1080,152 T800,152 T520,152 T250,152 Q120,202 0,152 Z" fill="#f7fbff"/>
+        </svg>
+      `);
+
+      const homeIconFallback = svgDataUrl(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+          <path d="M48 14 L12 46 H24 V82 H42 V58 H54 V82 H72 V46 H84 Z" fill="#0d8a2e" stroke="#08591d" stroke-width="4" stroke-linejoin="round"/>
+        </svg>
+      `);
+
+      const settingsIconFallback = svgDataUrl(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+          <circle cx="48" cy="48" r="24" fill="none" stroke="#0d8a2e" stroke-width="11"/>
+          <circle cx="48" cy="48" r="9" fill="#0d8a2e"/>
+          <g stroke="#0d8a2e" stroke-width="10" stroke-linecap="round">
+            <line x1="48" y1="10" x2="48" y2="20"/>
+            <line x1="48" y1="76" x2="48" y2="86"/>
+            <line x1="10" y1="48" x2="20" y2="48"/>
+            <line x1="76" y1="48" x2="86" y2="48"/>
+            <line x1="21" y1="21" x2="28" y2="28"/>
+            <line x1="68" y1="68" x2="75" y2="75"/>
+            <line x1="75" y1="21" x2="68" y2="28"/>
+            <line x1="28" y1="68" x2="21" y2="75"/>
+          </g>
+        </svg>
+      `);
+
+      const gameLogoPlaceholderFallback = svgDataUrl(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="plLogoGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#1f4e78"/>
+              <stop offset="55%" stop-color="#1b6b4b"/>
+              <stop offset="100%" stop-color="#6b2333"/>
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" fill="url(#plLogoGrad)"/>
+          <circle cx="240" cy="236" r="88" fill="none" stroke="#ffe599" stroke-width="16"/>
+          <line x1="304" y1="300" x2="378" y2="374" stroke="#ffe599" stroke-width="20" stroke-linecap="round"/>
+          <text x="240" y="250" fill="#ffffff" font-size="44" font-weight="900" font-family="sans-serif" text-anchor="middle">360°</text>
+        </svg>
+      `);
+
+      attachFallback(document.getElementById("imgWoodLeft"), woodSideFallback);
+      attachFallback(document.getElementById("imgWoodRight"), woodSideFallback);
+      attachFallback(document.getElementById("imgWoodBottom"), woodBottomFallback);
+      attachFallback(document.getElementById("imgSnowTop"), snowTopFallback);
+      attachFallback(document.getElementById("imgHomeIcon"), homeIconFallback);
+      attachFallback(document.getElementById("imgSettingsIcon"), settingsIconFallback);
+      attachFallback(document.getElementById("introGameSquareImg"), gameLogoPlaceholderFallback);
+      attachFallback(document.getElementById("winGameSquareImg"), gameLogoPlaceholderFallback);
+
+      document.title = `Alles Klaus! – ${SPOT_GAME_CONFIG.gameTitle}`;
+      const hudTitleEl = document.getElementById("gameTitleText");
+      const tutorialEl = document.getElementById("tutorialText");
+      const introImgEl = document.getElementById("introGameSquareImg");
+      const winImgEl = document.getElementById("winGameSquareImg");
+
+      if (hudTitleEl) hudTitleEl.textContent = SPOT_GAME_CONFIG.gameTitle;
+      if (tutorialEl) tutorialEl.textContent = SPOT_GAME_CONFIG.tutorialText;
+      if (introImgEl) {
+        introImgEl.src = SPOT_GAME_CONFIG.gameLogoSrc;
+        introImgEl.alt = SPOT_GAME_CONFIG.gameTitle;
+      }
+      if (winImgEl) {
+        winImgEl.src = SPOT_GAME_CONFIG.gameLogoSrc;
+        winImgEl.alt = SPOT_GAME_CONFIG.gameTitle;
+      }
+
+      // =========================================================
+      // 2. AUDIO-HELFER & MUSIK-STEUERUNG
+      // =========================================================
+      const SFX_CLICK_SRC = "assets/sfx-menu-button-click.mp3";
+      const SFX_ERROR_SRC = "assets/sfx-menu-button-click-error.mp3";
+
+      const sfxClickTemplate = new Audio(SFX_CLICK_SRC);
+      sfxClickTemplate.preload = "auto";
+      const sfxErrorTemplate = new Audio(SFX_ERROR_SRC);
+      sfxErrorTemplate.preload = "auto";
+      const sfxWinTemplate = new Audio(SPOT_GAME_CONFIG.winSfxSrc);
+      sfxWinTemplate.preload = "auto";
+      const sfxFoundTemplate = new Audio(SPOT_GAME_CONFIG.foundSfxSrc);
+      sfxFoundTemplate.preload = "auto";
+
+      const bgmAudio = new Audio(SPOT_GAME_CONFIG.bgmSrc);
+      bgmAudio.loop = true;
+      bgmAudio.preload = "auto";
+
+      const winBgmAudio = new Audio(SPOT_GAME_CONFIG.winBgmSrc);
+      winBgmAudio.loop = true;
+      winBgmAudio.preload = "auto";
+
+      const previewAudio = new Audio(SPOT_GAME_CONFIG.previewSfxSrc);
+      previewAudio.preload = "auto";
+
+      function clampVolume(val, fallback) {
+        const num = Number(val);
+        if (!Number.isFinite(num)) return fallback;
+        const normalized = num > 1 ? num / 100 : num;
+        return Math.min(1, Math.max(0, normalized));
+      }
+
+      function getCurrentSfxVolume() {
+        const s = window.AllesKlausSettings;
+        if (!s) return 0.9;
+        if (typeof s.getSfxVolume === "function") return clampVolume(s.getSfxVolume(), 0.9);
+        if (typeof s.getSoundVolume === "function") return clampVolume(s.getSoundVolume(), 0.9);
+        if (typeof s.sfxVolume === "number") return clampVolume(s.sfxVolume, 0.9);
+        return 0.9;
+      }
+
+      function getCurrentMusicVolume() {
+        const s = window.AllesKlausSettings;
+        if (!s) return 0.5;
+        if (typeof s.getMusicVolume === "function") return clampVolume(s.getMusicVolume(), 0.5);
+        if (typeof s.getBgmVolume === "function") return clampVolume(s.getBgmVolume(), 0.5);
+        if (typeof s.musicVolume === "number") return clampVolume(s.musicVolume, 0.5);
+        return 0.5;
+      }
+
+      function playSfx(templateAudio) {
+        const vol = getCurrentSfxVolume();
+        if (vol <= 0) return;
+        const sound = templateAudio.cloneNode();
+        sound.muted = false;
+        sound.volume = vol;
+        sound.currentTime = 0;
+        sound.play().catch(function () {});
+      }
+
+      function playMenuClickSfx() { playSfx(sfxClickTemplate); }
+      function playMenuErrorSfx() { playSfx(sfxErrorTemplate); }
+      function playFoundSfx() { playSfx(sfxFoundTemplate); }
+      function playWinSfx() { playSfx(sfxWinTemplate); }
+
+      let introFinished = false;
+      let bgmStarted = false;
+      let bgmStoppedForWin = false;
+      let winBgmActive = false;
+      let winBgmFadeRafId = null;
+      let bgmFadeRafId = null;
+      let winTransitionActive = false;
+      let winBlackFadeTimerId = null;
+      let winNavigateTimerId = null;
+
+      function syncWinMusicVolumeAndPlayback() {
+        const vol = getCurrentMusicVolume();
+        winBgmAudio.volume = vol;
+        winBgmAudio.muted = vol <= 0;
+
+        if (!winBgmActive) {
+          if (!winBgmAudio.paused) {
+            try { winBgmAudio.pause(); } catch (_) {}
+          }
+          return;
+        }
+
+        if (vol > 0 && winBgmAudio.paused) {
+          winBgmAudio.play().catch(function () {});
+        }
+      }
+
+      function startWinBgm() {
+        winBgmActive = true;
+        try { winBgmAudio.currentTime = 0; } catch (_) {}
+        syncWinMusicVolumeAndPlayback();
+      }
+
+      function cancelWinBgmFade() {
+        if (winBgmFadeRafId !== null) {
+          cancelAnimationFrame(winBgmFadeRafId);
+          winBgmFadeRafId = null;
+        }
+      }
+
+      function startWinTransitionTo(targetUrl) {
+        if (winTransitionActive) return;
+        winTransitionActive = true;
+        winBgmActive = false;
+        cancelWinBgmFade();
+        clearTimeout(winBlackFadeTimerId);
+        clearTimeout(winNavigateTimerId);
+
+        const screenFadeBlack = document.getElementById("screenFadeBlack");
+        const TOTAL_DURATION_MS = 1000;
+        const BLACK_FADE_START_MS = 500;
+        const startVol = Math.max(0, Math.min(1, winBgmAudio.muted ? 0 : winBgmAudio.volume));
+        const startTime = performance.now();
+
+        function stepWinMusicFade(now) {
+          const elapsed = now - startTime;
+          const progress = Math.min(1, Math.max(0, elapsed / TOTAL_DURATION_MS));
+          winBgmAudio.volume = Math.max(0, startVol * (1 - progress));
+
+          if (progress >= 1) {
+            winBgmAudio.volume = 0;
+            winBgmAudio.muted = true;
+            try { winBgmAudio.pause(); } catch (_) {}
+            winBgmFadeRafId = null;
+            return;
+          }
+          winBgmFadeRafId = requestAnimationFrame(stepWinMusicFade);
+        }
+
+        if (!winBgmAudio.paused && startVol > 0) {
+          winBgmFadeRafId = requestAnimationFrame(stepWinMusicFade);
+        } else {
+          winBgmAudio.volume = 0;
+          try { winBgmAudio.pause(); } catch (_) {}
+        }
+
+        winBlackFadeTimerId = window.setTimeout(function () {
+          if (screenFadeBlack) {
+            screenFadeBlack.classList.add("is-fading-to-black");
+          }
+        }, BLACK_FADE_START_MS);
+
+        winNavigateTimerId = window.setTimeout(function () {
+          window.location.href = targetUrl;
+        }, TOTAL_DURATION_MS);
+      }
+
+      function fadeOutAndStopBgm(durationMs) {
+        const fadeDuration = Math.max(50, Number(durationMs) || 300);
+        bgmStoppedForWin = true;
+        cancelWinBgmFade();
+
+        const startVol = Math.max(0, Math.min(1, bgmAudio.muted ? 0 : bgmAudio.volume));
+        if (bgmAudio.paused || startVol <= 0) {
+          bgmAudio.volume = 0;
+          bgmAudio.muted = true;
+          try { bgmAudio.pause(); } catch (_) {}
+          return;
+        }
+
+        const startTime = performance.now();
+
+        function tickFade(now) {
+          const elapsed = now - startTime;
+          const progress = Math.min(1, Math.max(0, elapsed / fadeDuration));
+          bgmAudio.volume = Math.max(0, startVol * (1 - progress));
+
+          if (progress >= 1) {
+            bgmAudio.volume = 0;
+            bgmAudio.muted = true;
+            try { bgmAudio.pause(); } catch (_) {}
+            bgmFadeRafId = null;
+            return;
+          }
+
+          bgmFadeRafId = requestAnimationFrame(tickFade);
+        }
+
+        bgmFadeRafId = requestAnimationFrame(tickFade);
+      }
+
+      function syncMusicVolumeAndPlayback() {
+        syncWinMusicVolumeAndPlayback();
+
+        if (bgmStoppedForWin) {
+          if (!bgmAudio.paused) {
+            try { bgmAudio.pause(); } catch (_) {}
+          }
+          return;
+        }
+
+        const vol = getCurrentMusicVolume();
+        bgmAudio.volume = vol;
+        bgmAudio.muted = vol <= 0;
+
+        if (!introFinished) {
+          if (!bgmAudio.paused) {
+            try { bgmAudio.pause(); } catch (_) {}
+          }
+          return;
+        }
+
+        if (vol > 0 && bgmAudio.paused && (bgmStarted || document.hasFocus())) {
+          bgmAudio.play().then(function () {
+            bgmStarted = true;
+          }).catch(function () {});
+        }
+      }
+
+      function unlockAndStartBgm() {
+        bgmStarted = true;
+        syncMusicVolumeAndPlayback();
+      }
+
+      window.addEventListener("pointerdown", unlockAndStartBgm, { passive: true });
+      window.addEventListener("keydown", unlockAndStartBgm, { passive: true });
+      window.addEventListener("focus", syncMusicVolumeAndPlayback);
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) syncMusicVolumeAndPlayback();
+      });
+      setInterval(syncMusicVolumeAndPlayback, 400);
+
+      // =========================================================
+      // 3. GAMEVORSTELLUNGS-SEQUENZ
+      // =========================================================
+      function buildDecorativeFx(stageEl, orbConfigs, sparkleCount) {
+        if (!stageEl || stageEl.dataset.fxBuilt) return;
+        stageEl.dataset.fxBuilt = "true";
+
+        orbConfigs.forEach(function (cfg, idx) {
+          const orb = document.createElement("div");
+          orb.className = "intro-orb";
+          orb.style.width = `${cfg.size}px`;
+          orb.style.height = `${cfg.size}px`;
+          orb.style.top = cfg.top;
+          orb.style.left = cfg.left;
+          orb.style.background = `radial-gradient(circle, ${cfg.color} 0%, transparent 72%)`;
+          orb.style.transitionDelay = `${100 + idx * 80}ms`;
+          stageEl.appendChild(orb);
+        });
+
+        for (let i = 0; i < sparkleCount; i++) {
+          const sp = document.createElement("span");
+          sp.className = "intro-sparkle";
+          const size = (4 + (i % 5) * 2.2).toFixed(1);
+          const left = ((i * 37) % 94 + 3).toFixed(1);
+          const top = ((i * 53) % 88 + 6).toFixed(1);
+          const dur = (2.0 + (i % 4) * 0.6).toFixed(2);
+          const delay = ((i % 7) * 0.2).toFixed(2);
+          const dx = ((i % 2 === 0 ? 1 : -1) * (10 + (i % 4) * 7)).toFixed(0);
+          const dy = (-14 - (i % 5) * 6).toFixed(0);
+
+          sp.style.setProperty("--sp-size", `${size}px`);
+          sp.style.setProperty("--sp-dur", `${dur}s`);
+          sp.style.setProperty("--sp-delay", `${delay}s`);
+          sp.style.setProperty("--sp-dx", `${dx}px`);
+          sp.style.setProperty("--sp-dy", `${dy}px`);
+          sp.style.left = `${left}%`;
+          sp.style.top = `${top}%`;
+          stageEl.appendChild(sp);
+        }
+      }
+
+      (function setupGameIntroSequence() {
+        const overlay = document.getElementById("gameIntroOverlay");
+        const fxStage = document.getElementById("introFxStage");
+        const classicTagEl = document.getElementById("introClassicTag");
+        const titleTextEl = document.getElementById("introGameTitleText");
+
+        if (!overlay) {
+          introFinished = true;
+          syncMusicVolumeAndPlayback();
+          return;
+        }
+
+        let gameMode = null;
+        let currentGame = "1";
+        try {
+          gameMode = localStorage.getItem("gamemode");
+          const storedGame = localStorage.getItem("current_game");
+          if (storedGame !== null && String(storedGame).trim() !== "") {
+            currentGame = String(storedGame).trim();
+          }
+        } catch (_) {}
+
+        if (classicTagEl) {
+          if (gameMode === "classic") {
+            classicTagEl.classList.remove("is-hidden-mode");
+            classicTagEl.textContent = `Spiel ${currentGame}/6`;
+          } else {
+            classicTagEl.classList.add("is-hidden-mode");
+          }
+        }
+
+        if (titleTextEl) {
+          titleTextEl.textContent = SPOT_GAME_CONFIG.gameTitle;
+        }
+
+        buildDecorativeFx(
+          fxStage,
+          [
+            { size: 130, top: "14%", left: "12%", color: "rgba(255, 80, 90, 0.24)" },
+            { size: 170, top: "68%", left: "16%", color: "rgba(46, 204, 113, 0.22)" },
+            { size: 150, top: "20%", left: "82%", color: "rgba(255, 214, 117, 0.25)" },
+            { size: 120, top: "74%", left: "80%", color: "rgba(120, 195, 255, 0.22)" }
+          ],
+          22
+        );
+
+        function playPreviewSfx() {
+          const vol = getCurrentSfxVolume();
+          if (vol <= 0) return;
+          try {
+            previewAudio.volume = vol;
+            previewAudio.muted = false;
+            previewAudio.currentTime = 0;
+            previewAudio.play().catch(function () {});
+          } catch (_) {}
+        }
+
+        let sequenceStarted = false;
+        let gateReleased = false;
+
+        function finishIntroAndStartGame() {
+          if (introFinished) return;
+          introFinished = true;
+          overlay.classList.add("is-hidden");
+          syncMusicVolumeAndPlayback();
+          requestAnimationFrame(loop);
+        }
+
+        function runIntroSequence() {
+          if (sequenceStarted || !gateReleased) return;
+          sequenceStarted = true;
+
+          overlay.classList.add("is-active", "is-gate-open");
+          playPreviewSfx();
+
+          window.setTimeout(function () {
+            requestAnimationFrame(function () {
+              requestAnimationFrame(function () {
+                overlay.classList.add("is-revealing");
+              });
+            });
+          }, 750);
+
+          window.setTimeout(function () {
+            overlay.classList.remove("is-revealing");
+            overlay.classList.add("is-exiting");
+
+            window.setTimeout(function () {
+              finishIntroAndStartGame();
+            }, 480);
+          }, 3350);
+        }
+
+        window.addEventListener("ak:interaction-ready", function () {
+          gateReleased = true;
+          runIntroSequence();
+        }, { once: true });
+      })();
+
+      // =========================================================
+      // 4. TOUCH-KLICK-EFFEKTE & NAVIGATION (HOME / EINSTELLUNGEN)
+      // =========================================================
+      function bindTouchPressEffect(btnEl, onTap) {
+        if (!btnEl) return;
+        let timer = null;
+
+        const down = () => btnEl.classList.add("is-pressed");
+        const up = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => btnEl.classList.remove("is-pressed"), 100);
+        };
+
+        btnEl.addEventListener("pointerdown", down, { passive: true });
+        btnEl.addEventListener("pointerup", up, { passive: true });
+        btnEl.addEventListener("pointercancel", up, { passive: true });
+        btnEl.addEventListener("pointerleave", up, { passive: true });
+
+        btnEl.addEventListener("click", function (event) {
+          event.preventDefault();
+          down();
+          up();
+          onTap();
+        });
+      }
+
+      (function setupHomeHold3s() {
+        const btnHome = document.getElementById("btnHome");
+        const homeImg = document.getElementById("imgHomeIcon");
+        if (!btnHome || !homeImg) return;
+
+        const HOLD_DURATION_MS = 3000;
+        const MIN_HOLD_SCALE = 0.86;
+        const HOLD_SOUND_SRC = "assets/sfx-home-hold-3s.mp3";
+
+        const overlay = document.createElement("span");
+        overlay.className = "home-hold-overlay";
+        overlay.setAttribute("aria-hidden", "true");
+        btnHome.appendChild(overlay);
+
+        const holdAudio = new Audio(HOLD_SOUND_SRC);
+        holdAudio.preload = "auto";
+        holdAudio.loop = false;
+
+        function syncHomeMask() {
+          const src = homeImg.currentSrc || homeImg.src;
+          if (src) {
+            const safeUrl = `url("${src.replace(/"/g, '\\"')}")`;
+            overlay.style.setProperty("--home-mask-url", safeUrl);
+          }
+        }
+
+        syncHomeMask();
+        homeImg.addEventListener("load", syncHomeMask);
+
+        let holdStartTime = null;
+        let rafId = null;
+        let activePointerId = null;
+        let triggered = false;
+        let holdSessionId = 0;
+
+        function stopHoldAudio() {
+          try {
+            holdAudio.pause();
+            holdAudio.currentTime = 0;
+          } catch (_) {}
+        }
+
+        function startHoldAudio(sessionId) {
+          stopHoldAudio();
+          const vol = getCurrentSfxVolume();
+          if (vol <= 0) return;
+
+          holdAudio.volume = vol;
+          holdAudio.currentTime = 0;
+
+          const playPromise = holdAudio.play();
+          if (playPromise && typeof playPromise.then === "function") {
+            playPromise
+              .then(function () {
+                if (sessionId !== holdSessionId || holdStartTime === null || triggered) {
+                  stopHoldAudio();
+                }
+              })
+              .catch(function () {});
+          }
+        }
+
+        function resetHold() {
+          holdSessionId += 1;
+          holdStartTime = null;
+          activePointerId = null;
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          stopHoldAudio();
+          btnHome.classList.remove("is-holding");
+          btnHome.classList.remove("is-pressed");
+          overlay.style.setProperty("--hold-deg", "0deg");
+          btnHome.style.setProperty("--hold-scale", "1");
+        }
+
+        function tickHold(now) {
+          if (holdStartTime === null || triggered) return;
+
+          const elapsed = now - holdStartTime;
+          const progress = Math.min(1, Math.max(0, elapsed / HOLD_DURATION_MS));
+          const deg = (progress * 360).toFixed(2) + "deg";
+          const currentScale = (1 - progress * (1 - MIN_HOLD_SCALE)).toFixed(4);
+
+          overlay.style.setProperty("--hold-deg", deg);
+          btnHome.style.setProperty("--hold-scale", currentScale);
+
+          if (progress >= 1) {
+            triggered = true;
+            if (rafId !== null) {
+              cancelAnimationFrame(rafId);
+              rafId = null;
+            }
+            window.location.href = "index.html?home";
+            return;
+          }
+
+          rafId = requestAnimationFrame(tickHold);
+        }
+
+        btnHome.addEventListener("pointerdown", function (event) {
+          if (event.button !== undefined && event.button !== 0 && event.pointerType === "mouse") return;
+          event.preventDefault();
+          syncHomeMask();
+
+          holdSessionId += 1;
+          const currentSession = holdSessionId;
+
+          triggered = false;
+          activePointerId = event.pointerId;
+          holdStartTime = performance.now();
+
+          if (btnHome.setPointerCapture) {
+            try { btnHome.setPointerCapture(event.pointerId); } catch (_) {}
+          }
+
+          btnHome.classList.add("is-holding");
+          overlay.style.setProperty("--hold-deg", "0deg");
+          btnHome.style.setProperty("--hold-scale", "1");
+
+          startHoldAudio(currentSession);
+          rafId = requestAnimationFrame(tickHold);
+        });
+
+        function handleReleaseOrCancel(event) {
+          if (activePointerId !== null && event.pointerId !== undefined && event.pointerId !== activePointerId) return;
+          if (btnHome.releasePointerCapture && activePointerId !== null) {
+            try { btnHome.releasePointerCapture(activePointerId); } catch (_) {}
+          }
+          if (!triggered) resetHold();
+        }
+
+        btnHome.addEventListener("pointerup", handleReleaseOrCancel);
+        btnHome.addEventListener("pointercancel", handleReleaseOrCancel);
+        window.addEventListener("blur", resetHold);
+        window.addEventListener("pagehide", resetHold);
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) resetHold();
+        });
+      })();
+
+      bindTouchPressEffect(document.getElementById("btnGameSettings"), function () {
+        playMenuClickSfx();
+        if (window.AllesKlausSettings) {
+          window.AllesKlausSettings.open();
+        }
+      });
+
+      // =========================================================
+      // 5. GEWINNER-OVERLAY
+      // =========================================================
+      function showGameWinOverlay(foundSpots) {
+        const winOverlay = document.getElementById("gameWinOverlay");
+        const winFxStage = document.getElementById("winFxStage");
+        const winStatusTag = document.getElementById("winStatusTag");
+        const winTitleText = document.getElementById("winGameTitleText");
+        const winSolutionEl = document.getElementById("winSolutionContainer");
+        const btnContinue = document.getElementById("btnWinContinue");
+
+        if (!winOverlay) return;
+
+        fadeOutAndStopBgm(300);
+        playWinSfx();
+
+        let gameMode = null;
+        let currentGame = "1";
+        try {
+          gameMode = localStorage.getItem("gamemode");
+          const storedGame = localStorage.getItem("current_game");
+          if (storedGame !== null && String(storedGame).trim() !== "") {
+            currentGame = String(storedGame).trim();
+          }
+        } catch (_) {}
+
+        if (winStatusTag) {
+          winStatusTag.textContent = gameMode === "classic"
+            ? `Spiel ${currentGame}/6 • Alle ${foundSpots.length} Fehler gefunden!`
+            : `Alle ${foundSpots.length} Fehler gefunden!`;
+        }
+
+        if (winTitleText) {
+          winTitleText.textContent = SPOT_GAME_CONFIG.gameTitle;
+        }
+
+        if (winSolutionEl) {
+          winSolutionEl.innerHTML = foundSpots
+            .map(function (sp, idx) {
+              return `
+                <div class="win-spot-chip">
+                  <span class="win-spot-chip__num">${idx + 1}</span>
+                  <span>${sp.label}</span>
+                </div>
+              `;
+            })
+            .join("");
+        }
+
+        buildDecorativeFx(
+          winFxStage,
+          [
+            { size: 150, top: "10%", left: "10%", color: "rgba(255, 214, 117, 0.28)" },
+            { size: 180, top: "68%", left: "14%", color: "rgba(46, 204, 113, 0.25)" },
+            { size: 160, top: "14%", left: "82%", color: "rgba(255, 190, 11, 0.28)" },
+            { size: 140, top: "74%", left: "82%", color: "rgba(110, 235, 165, 0.24)" }
+          ],
+          24
+        );
+
+        winOverlay.setAttribute("aria-hidden", "false");
+        winOverlay.classList.add("is-mounted");
+        startWinBgm();
+
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            winOverlay.classList.add("is-visible", "is-revealing");
+          });
+        });
+
+        if (btnContinue && !btnContinue.dataset.bound) {
+          btnContinue.dataset.bound = "true";
+          bindTouchPressEffect(btnContinue, function () {
+            if (winTransitionActive) return;
+            playMenuClickSfx();
+
+            let nextTarget = SPOT_GAME_CONFIG.nextFreeUrl;
+            try {
+              const mode = localStorage.getItem("gamemode");
+              if (mode === "classic") {
+                const curNum = parseInt(localStorage.getItem("current_game") || "1", 10);
+                if (Number.isFinite(curNum) && curNum < 6) {
+                  localStorage.setItem("current_game", String(curNum + 1));
+                } else {
+                  localStorage.setItem("playthrough", "true");
+                  localStorage.removeItem("gamemode");
+                  localStorage.removeItem("current_game");
+                }
+                nextTarget = SPOT_GAME_CONFIG.nextClassicUrl;
+              } else if (mode === "free") {
+                nextTarget = SPOT_GAME_CONFIG.nextFreeUrl;
+              }
+            } catch (_) {}
+
+            startWinTransitionTo(nextTarget);
+          });
+        }
+      }
+
+      // =========================================================
+      // 6. ADAPTIVER 360°-PANORAMA-VIEWER (WEBGL + FALLBACK)
+      // =========================================================
+      const gameAreaEl = document.getElementById("gameArea");
+      const canvasEl = document.getElementById("panoCanvas");
+      const spotCounterHudEl = document.getElementById("spotCounterHud");
+      const hudFoundTextEl = document.getElementById("hudFoundText");
+      const btnZoomIn = document.getElementById("btnZoomIn");
+      const btnZoomOut = document.getElementById("btnZoomOut");
+
+      const spots = SPOT_GAME_CONFIG.spots.map(function (s) {
+        return {
+          id: s.id,
+          label: s.label || `Fehler ${s.id}`,
+          u: s.u,
+          v: s.v,
+          r: s.r || 0.032,
+          found: false,
+          foundAnim: 0
+        };
+      });
+
+      let gameCompleted = false;
+      let debugMode = Boolean(SPOT_GAME_CONFIG.debugShowAllSpots);
+
+      // Kamera-Zustand (360° horizontaler Yaw, vertikaler Pitch je nach Seitenverhältnis begrenzt)
+      const cam = {
+        yaw: 0,           // Radiant (-PI..PI), 0 = u=0.5 (Bildmitte)
+        pitch: 0,         // Radiant
+        velYaw: 0,        // Trägheits-Schwung
+        velPitch: 0,
+        zoom: 1.0,        // 1.0 = Standard, bis 3.0 = stark herangezoomt
+        targetZoom: 1.0,
+        minZoom: 1.0,
+        maxZoom: 3.0
+      };
+
+      // Bild-Metriken: Passt sich automatisch JEDEM Bildverhältnis (z.B. 8121x2340 oder 2:1) an
+      const panoMeta = {
+        width: 8121,
+        height: 2340,
+        aspect: 8121 / 2340,
+        // Vertikaler Gesamtwinkel des Panoramas (bei 2:1 = PI, bei 8121x2340 entsprechend schmaler ohne Verzerrung)
+        verticalSpanRad: (2 * Math.PI) / (8121 / 2340)
+      };
+
+      function updatePanoAspectMetrics(imgW, imgH) {
+        if (!imgW || !imgH) return;
+        panoMeta.width = imgW;
+        panoMeta.height = imgH;
+        panoMeta.aspect = imgW / imgH;
+        // Exakter vertikaler Bogen, sodass 360° (2*PI) horizontal exakt 1:1 unverzerrt auf das Bild passt
+        panoMeta.verticalSpanRad = Math.min(Math.PI, (2 * Math.PI) / panoMeta.aspect);
+      }
+
+      // Fallback-Panorama generieren, falls assets/panorama-placeholder.jpg noch nicht liegt
+      function createFallbackPanoramaCanvas() {
+        const off = document.createElement("canvas");
+        off.width = 2048;
+        off.height = 590; // Exaktes Verhältnis wie 8121x2340
+        const octx = off.getContext("2d");
+
+        const grad = octx.createLinearGradient(0, 0, off.width, off.height);
+        grad.addColorStop(0, "#183454");
+        grad.addColorStop(0.25, "#234e42");
+        grad.addColorStop(0.5, "#3b2847");
+        grad.addColorStop(0.75, "#1b445e");
+        grad.addColorStop(1, "#183454");
+        octx.fillStyle = grad;
+        octx.fillRect(0, 0, off.width, off.height);
+
+        // Dezentes 360°-Orientierungsraster + Zimmer-Silhouetten
+        octx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+        octx.lineWidth = 2;
+        for (let i = 0; i <= 16; i++) {
+          const x = (off.width / 16) * i;
+          octx.beginPath();
+          octx.moveTo(x, 0);
+          octx.lineTo(x, off.height);
+          octx.stroke();
+
+          octx.fillStyle = "rgba(255, 243, 196, 0.65)";
+          octx.font = "700 18px system-ui, sans-serif";
+          octx.fillText(`${Math.round((i / 16) * 360)}°`, x + 8, 28);
+        }
+
+        for (let j = 1; j < 6; j++) {
+          const y = (off.height / 6) * j;
+          octx.beginPath();
+          octx.moveTo(0, y);
+          octx.lineTo(off.width, y);
+          octx.stroke();
+        }
+
+        octx.fillStyle = "rgba(255, 255, 255, 0.18)";
+        octx.font = "900 34px system-ui, sans-serif";
+        octx.textAlign = "center";
+        octx.fillText("360° PLATZHALTER-PANORAMA (assets/panorama-placeholder.jpg)", off.width * 0.5, off.height * 0.5);
+        return off;
+      }
+
+      // WebGL-Setup für butterweiche 360°-Zylinder-/Sphären-Projektion ohne Nähte
+      const gl = canvasEl.getContext("webgl", { alpha: false, antialias: true });
+      let glProgram = null;
+      let glTexture = null;
+      let glUniforms = {};
+      let fallback2dSource = null;
+
+      function initWebGLRenderer() {
+        if (!gl) return false;
+
+        const vsSource = `
+          attribute vec2 aPos;
+          varying vec2 vNdc;
+          void main() {
+            vNdc = aPos;
+            gl_Position = vec4(aPos, 0.0, 1.0);
+          }
+        `;
+
+        const fsSource = `
+          precision highp float;
+          varying vec2 vNdc;
+          uniform sampler2D uTex;
+          uniform float uYaw;
+          uniform float uPitch;
+          uniform float uTanHalfFovY;
+          uniform float uAspect;
+          uniform float uVertSpan;
+
+          const float PI = 3.14159265359;
+          const float TWO_PI = 6.28318530718;
+
+          void main() {
+            // Blickstrahl in Kamera-Koordinaten
+            vec3 dirCam = normalize(vec3(
+              vNdc.x * uAspect * uTanHalfFovY,
+              vNdc.y * uTanHalfFovY,
+              1.0
+            ));
+
+            // Pitch (vertikal) rotieren
+            float cp = cos(uPitch);
+            float sp = sin(uPitch);
+            vec3 dirPitched = vec3(
+              dirCam.x,
+              dirCam.y * cp + dirCam.z * sp,
+              -dirCam.y * sp + dirCam.z * cp
+            );
+
+            // Yaw (360° horizontal) rotieren
+            float cy = cos(uYaw);
+            float sy = sin(uYaw);
+            vec3 dirWorld = vec3(
+              dirPitched.x * cy + dirPitched.z * sy,
+              dirPitched.y,
+              -dirPitched.x * sy + dirPitched.z * cy
+            );
+
+            float lon = atan(dirWorld.x, dirWorld.z); // -PI..PI
+            float lat = asin(clamp(dirWorld.y, -0.9999, 0.9999)); // -PI/2..PI/2
+
+            float u = fract(lon / TWO_PI + 0.5);
+            float halfSpan = max(0.05, uVertSpan * 0.5);
+            float v = 0.5 - (lat / (2.0 * halfSpan));
+
+            if (v < 0.0 || v > 1.0) {
+              // Sanfter Übergang außerhalb des vertikalen Bildbereichs
+              float edgeV = clamp(v, 0.0, 1.0);
+              vec4 edgeCol = texture2D(uTex, vec2(u, edgeV));
+              float fade = clamp(1.0 - abs(v - edgeV) * 6.0, 0.18, 1.0);
+              gl_FragColor = vec4(edgeCol.rgb * fade, 1.0);
+            } else {
+              gl_FragColor = texture2D(uTex, vec2(u, v));
+            }
+          }
+        `;
+
+        function compileShader(type, src) {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+            gl.deleteShader(sh);
+            return null;
+          }
+          return sh;
+        }
+
+        const vs = compileShader(gl.VERTEX_SHADER, vsSource);
+        const fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
+        if (!vs || !fs) {
+          console.error("[WebGL Shader] Vertex- oder Fragment-Shader fehlgeschlagen");
+          return false;
+        }
+
+        glProgram = gl.createProgram();
+        gl.attachShader(glProgram, vs);
+        gl.attachShader(glProgram, fs);
+        gl.linkProgram(glProgram);
+        if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
+          console.error("[WebGL Program Link]", gl.getProgramInfoLog(glProgram));
+          return false;
+        }
+
+        gl.useProgram(glProgram);
+
+        const quadBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+
+        const aPosLoc = gl.getAttribLocation(glProgram, "aPos");
+        gl.enableVertexAttribArray(aPosLoc);
+        gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+        glUniforms = {
+          uTex: gl.getUniformLocation(glProgram, "uTex"),
+          uYaw: gl.getUniformLocation(glProgram, "uYaw"),
+          uPitch: gl.getUniformLocation(glProgram, "uPitch"),
+          uTanHalfFovY: gl.getUniformLocation(glProgram, "uTanHalfFovY"),
+          uAspect: gl.getUniformLocation(glProgram, "uAspect"),
+          uVertSpan: gl.getUniformLocation(glProgram, "uVertSpan")
+        };
+
+        glTexture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, glTexture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+        return true;
+      }
+
+      const hasWebGL = initWebGLRenderer();
+
+      function uploadPanoramaSource(sourceEl, w, h) {
+        updatePanoAspectMetrics(w, h);
+        fallback2dSource = sourceEl;
+        if (!hasWebGL || !glTexture) return;
+
+        // Auf saubere Zweierpotenz-Breite (max. 4096px) skalieren, damit WebGL überall sauber rendert
+        const maxTexSize = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
+        const potCanvas = document.createElement("canvas");
+        potCanvas.width = maxTexSize;
+        potCanvas.height = Math.max(256, Math.min(2048, Math.round((maxTexSize * h) / Math.max(1, w))));
+        const pctx = potCanvas.getContext("2d");
+        pctx.drawImage(sourceEl, 0, 0, potCanvas.width, potCanvas.height);
+        const uploadSource = potCanvas;
+
+        try {
+          gl.bindTexture(gl.TEXTURE_2D, glTexture);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, uploadSource);
+          const glErr = gl.getError();
+          console.log("[WebGL texImage2D]", uploadSource.width + "x" + uploadSource.height, "glError:", glErr);
+        } catch (err) {
+          console.error("[WebGL texImage2D Exception]", err);
+        }
+      }
+
+      // Erstmal Fallback laden, dann echtes Bild drüberladen sobald fertig
+      const initialFallback = createFallbackPanoramaCanvas();
+      uploadPanoramaSource(initialFallback, 8121, 2340);
+
+      let panoReadyFromImage = false;
+
+      function renderFallback2DPanorama() {
+        if (!fallback2dSource || !octx) return;
+        const ctx2d = octx;
+
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        ctx2d.save();
+        ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx2d.clearRect(0, 0, viewW, viewH);
+
+        const srcW = fallback2dSource.naturalWidth || fallback2dSource.width || 2048;
+        const srcH = fallback2dSource.naturalHeight || fallback2dSource.height || 590;
+
+        const viewport = getFallbackPanoramaViewport();
+        const sy = Math.max(0, viewport.startV * srcH);
+        const sh = Math.min(srcH - sy, viewport.visibleFracH * srcH);
+        const sliceW = Math.max(1, srcW * viewport.visibleFracW);
+        const startX = ((viewport.startU % 1) + 1) % 1 * srcW;
+
+        if (startX + sliceW <= srcW) {
+          ctx2d.drawImage(fallback2dSource, startX, sy, sliceW, sh, 0, 0, viewW, viewH);
+        } else {
+          const firstPartW = srcW - startX;
+          const firstDstW = (firstPartW / sliceW) * viewW;
+          const seamOverlap = 1 / dpr;
+          ctx2d.drawImage(fallback2dSource, startX, sy, firstPartW, sh, 0, 0, firstDstW + seamOverlap, viewH);
+          ctx2d.drawImage(fallback2dSource, 0, sy, sliceW - firstPartW, sh, firstDstW, 0, viewW - firstDstW, viewH);
+        }
+
+        ctx2d.restore();
+      }
+
+      const panoImg = new Image();
+      panoImg.src = SPOT_GAME_CONFIG.panoramaSrc;
+      panoImg.addEventListener("load", function () {
+        panoReadyFromImage = true;
+        console.log("[360° Panorama geladen]", panoImg.naturalWidth + "x" + panoImg.naturalHeight);
+        uploadPanoramaSource(panoImg, panoImg.naturalWidth, panoImg.naturalHeight);
+      });
+      panoImg.addEventListener("error", function () {
+        console.warn("[360° Panorama Fehler] Konnte Bild nicht laden:", SPOT_GAME_CONFIG.panoramaSrc);
+      });
+
+      // Overlay-2D-Canvas für Ringe, Treffer-Feedback & Debug-Spots (super scharf über WebGL)
+      const overlayCanvas = document.createElement("canvas");
+      overlayCanvas.style.position = "absolute";
+      overlayCanvas.style.inset = "0";
+      overlayCanvas.style.width = "100%";
+      overlayCanvas.style.height = "100%";
+      overlayCanvas.style.pointerEvents = "none";
+      gameAreaEl.appendChild(overlayCanvas);
+      const octx = overlayCanvas.getContext("2d");
+
+      let viewW = 900;
+      let viewH = 540;
+
+      function resizeViewer() {
+        const rect = gameAreaEl.getBoundingClientRect();
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        viewW = Math.max(320, Math.floor(rect.width));
+        viewH = Math.max(240, Math.floor(rect.height));
+
+        canvasEl.width = Math.floor(viewW * dpr);
+        canvasEl.height = Math.floor(viewH * dpr);
+        if (hasWebGL) {
+          gl.viewport(0, 0, canvasEl.width, canvasEl.height);
+        }
+
+        overlayCanvas.width = Math.floor(viewW * dpr);
+        overlayCanvas.height = Math.floor(viewH * dpr);
+        octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      // Berechnet den vertikalen FOV-Tangens passend zum Seitenverhältnis von Bild & Viewport
+      function getViewProjectionParams() {
+        const aspect = viewW / Math.max(1, viewH);
+        // Basis-FOV passt sich an, damit weder bei breitem noch bei hohem Bild abgeschnitten wird
+        const baseVerticalFov = Math.min(
+          panoMeta.verticalSpanRad * 0.92,
+          Math.max(0.58, panoMeta.verticalSpanRad * 0.68)
+        );
+        const fovY = baseVerticalFov / cam.zoom;
+        const tanHalfFovY = Math.tan(fovY * 0.5);
+        return { aspect, fovY, tanHalfFovY };
+      }
+
+      function getFallbackPanoramaViewport() {
+        const { fovY } = getViewProjectionParams();
+        const verticalSpan = Math.max(0.05, panoMeta.verticalSpanRad);
+        const visibleFracH = Math.min(1, fovY / verticalSpan);
+        const pitchNorm = 0.5 - cam.pitch / verticalSpan;
+        const centerV = Math.max(visibleFracH * 0.5, Math.min(1 - visibleFracH * 0.5, pitchNorm));
+        const visibleFracW = Math.min(
+          1,
+          (fovY * (viewW / Math.max(1, viewH))) / (2 * Math.PI)
+        );
+        const centerU = (((cam.yaw / (2 * Math.PI)) % 1) + 1) % 1;
+
+        return {
+          startU: centerU - visibleFracW * 0.5,
+          startV: centerV - visibleFracH * 0.5,
+          visibleFracW,
+          visibleFracH
+        };
+      }
+
+      function clampCameraPitch() {
+        const { fovY } = getViewProjectionParams();
+        const maxPitch = Math.max(0, (panoMeta.verticalSpanRad - fovY) * 0.5);
+        cam.pitch = Math.max(-maxPitch, Math.min(maxPitch, cam.pitch));
+      }
+
+      // Wandelt Bildschirm-Pixel (px, py) exakt in Panorama-UV (u, v) um
+      function screenToPanoramaUV(px, py) {
+        const viewport = getFallbackPanoramaViewport();
+        const u = ((viewport.startU + (px / viewW) * viewport.visibleFracW) % 1 + 1) % 1;
+        const v = viewport.startV + (py / viewH) * viewport.visibleFracH;
+        return { u, v };
+      }
+
+      // Wandelt Panorama-UV (u, v) in Bildschirm-Pixel (x, y) um (für Ringe & Debug-Markierungen)
+      function panoramaUVToScreen(u, v, radius) {
+        const viewport = getFallbackPanoramaViewport();
+        const offsetU = ((u - viewport.startU) % 1 + 1) % 1;
+        const offsetV = v - viewport.startV;
+        if (offsetU > viewport.visibleFracW || offsetV < 0 || offsetV > viewport.visibleFracH) {
+          return null;
+        }
+
+        const x = (offsetU / viewport.visibleFracW) * viewW;
+        const y = (offsetV / viewport.visibleFracH) * viewH;
+        const rPx = Math.max(18, (radius / viewport.visibleFracW) * viewW * 0.42);
+        return { x, y, rPx };
+      }
+
+      // =========================================================
+      // 7. INTERAKTION: DRAG, PINCH-ZOOM, + / - BUTTONS & FEHLER-KLICK
+      // =========================================================
+      const activePointers = new Map();
+      let isDragging = false;
+      let dragMoved = false;
+      let downX = 0;
+      let downY = 0;
+      let lastX = 0;
+      let lastY = 0;
+      let lastPinchDist = null;
+      const missRipples = [];
+
+      function setZoom(nextZoom) {
+        cam.targetZoom = Math.max(cam.minZoom, Math.min(cam.maxZoom, nextZoom));
+        updateZoomButtonsState();
+      }
+
+      function updateZoomButtonsState() {
+        if (btnZoomIn) btnZoomIn.disabled = cam.targetZoom >= cam.maxZoom - 0.01;
+        if (btnZoomOut) btnZoomOut.disabled = cam.targetZoom <= cam.minZoom + 0.01;
+      }
+
+      bindTouchPressEffect(btnZoomIn, function () {
+        playMenuClickSfx();
+        setZoom(cam.targetZoom + 0.35);
+      });
+
+      bindTouchPressEffect(btnZoomOut, function () {
+        playMenuClickSfx();
+        setZoom(cam.targetZoom - 0.35);
+      });
+
+      canvasEl.addEventListener("wheel", function (event) {
+        event.preventDefault();
+        const delta = event.deltaY > 0 ? -0.22 : 0.22;
+        setZoom(cam.targetZoom + delta);
+      }, { passive: false });
+
+      function updateFoundHud(popAnimation) {
+        const foundCount = spots.filter((s) => s.found).length;
+        if (hudFoundTextEl) {
+          hudFoundTextEl.textContent = `${foundCount}/${spots.length}`;
+        }
+        if (popAnimation && spotCounterHudEl) {
+          spotCounterHudEl.classList.remove("is-pop");
+          void spotCounterHudEl.offsetWidth;
+          spotCounterHudEl.classList.add("is-pop");
+          setTimeout(() => spotCounterHudEl.classList.remove("is-pop"), 220);
+        }
+      }
+
+      function handleTapAt(clientX, clientY) {
+        if (!introFinished || gameCompleted) return;
+
+        const rect = canvasEl.getBoundingClientRect();
+        const localX = clientX - rect.left;
+        const localY = clientY - rect.top;
+        const uv = screenToPanoramaUV(localX, localY);
+
+        unlockAndStartBgm();
+
+        if (debugMode) {
+          const snippet = `{ id: X, label: "Fehler X", u: ${uv.u.toFixed(3)}, v: ${uv.v.toFixed(3)}, r: 0.032 }`;
+          console.log("[360° Spot Picker]", snippet);
+        }
+
+        // Prüfen, ob einer der unentdeckten Fehler getroffen wurde (inkl. 360°-Nahtstelle u=0/1)
+        let hitSpot = null;
+        let bestDist = Infinity;
+
+        for (let i = 0; i < spots.length; i++) {
+          const sp = spots[i];
+          if (sp.found) continue;
+
+          let du = Math.abs(uv.u - sp.u);
+          if (du > 0.5) du = 1.0 - du;
+          const dv = (uv.v - sp.v) / panoMeta.aspect;
+          const dist = Math.hypot(du, dv);
+
+          const effectiveRadius = sp.r * (0.55 / Math.pow(cam.zoom, 0.35));
+          if (dist <= effectiveRadius && dist < bestDist) {
+            bestDist = dist;
+            hitSpot = sp;
+          }
+        }
+
+        if (hitSpot) {
+          hitSpot.found = true;
+          hitSpot.foundAnim = 1.0;
+          playFoundSfx();
+          updateFoundHud(true);
+
+          const foundAll = spots.every((s) => s.found);
+          if (foundAll) {
+            gameCompleted = true;
+            setTimeout(function () {
+              showGameWinOverlay(spots);
+            }, 420);
+          }
+        } else {
+          playMenuErrorSfx();
+          missRipples.push({ x: localX, y: localY, life: 1.0 });
+        }
+      }
+
+      // Taste "C" schaltet Debug-Markierungen & UV-Koordinaten-Picker jederzeit um
+      window.addEventListener("keydown", function (event) {
+        if (event.code === "KeyC" && !event.repeat) {
+          debugMode = !debugMode;
+        }
+      });
+
+      canvasEl.addEventListener("pointerdown", function (event) {
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        event.preventDefault();
+        unlockAndStartBgm();
+
+        activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (canvasEl.setPointerCapture) {
+          try { canvasEl.setPointerCapture(event.pointerId); } catch (_) {}
+        }
+
+        if (activePointers.size === 1) {
+          isDragging = true;
+          dragMoved = false;
+          downX = event.clientX;
+          downY = event.clientY;
+          lastX = event.clientX;
+          lastY = event.clientY;
+          cam.velYaw = 0;
+          cam.velPitch = 0;
+          canvasEl.classList.add("is-dragging");
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        }
+      });
+
+      canvasEl.addEventListener("pointermove", function (event) {
+        if (!activePointers.has(event.pointerId)) return;
+        activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          if (lastPinchDist !== null && lastPinchDist > 10) {
+            const scaleDelta = (dist - lastPinchDist) * 0.006;
+            setZoom(cam.targetZoom + scaleDelta);
+          }
+          lastPinchDist = dist;
+          dragMoved = true;
+          return;
+        }
+
+        if (!isDragging) return;
+
+        const dx = event.clientX - lastX;
+        const dy = event.clientY - lastY;
+        lastX = event.clientX;
+        lastY = event.clientY;
+
+        if (Math.hypot(event.clientX - downX, event.clientY - downY) > 9) {
+          dragMoved = true;
+        }
+
+        const { fovY } = getViewProjectionParams();
+        const radPerPx = fovY / Math.max(1, viewH);
+
+        const dYaw = -dx * radPerPx * 1.05;
+        const dPitch = dy * radPerPx * 1.05;
+
+        cam.yaw += dYaw;
+        cam.pitch += dPitch;
+        cam.velYaw = dYaw * 0.55;
+        cam.velPitch = dPitch * 0.55;
+        clampCameraPitch();
+      });
+
+      function endPointer(event) {
+        const wasSingleTap = activePointers.size === 1 && isDragging && !dragMoved;
+        activePointers.delete(event.pointerId);
+
+        if (activePointers.size < 2) {
+          lastPinchDist = null;
+        }
+        if (activePointers.size === 0) {
+          isDragging = false;
+          canvasEl.classList.remove("is-dragging");
+        }
+
+        if (wasSingleTap) {
+          handleTapAt(event.clientX, event.clientY);
+        }
+      }
+
+      canvasEl.addEventListener("pointerup", endPointer);
+      canvasEl.addEventListener("pointercancel", endPointer);
+
+      // =========================================================
+      // 8. RENDER-LOOP (WEBGL-PANORAMA + MARKIERUNGEN)
+      // =========================================================
+      function renderScene(dt) {
+        // Sanfte Zoom-Interpolation
+        cam.zoom += (cam.targetZoom - cam.zoom) * Math.min(1, dt * 14);
+
+        // Sanftes Nachlaufen beim Loslassen
+        if (!isDragging) {
+          cam.yaw += cam.velYaw;
+          cam.pitch += cam.velPitch;
+          cam.velYaw *= Math.pow(0.04, dt);
+          cam.velPitch *= Math.pow(0.04, dt);
+        }
+        clampCameraPitch();
+
+        const { aspect, tanHalfFovY } = getViewProjectionParams();
+
+        octx.clearRect(0, 0, viewW, viewH);
+
+        if (false && hasWebGL && glProgram && glTexture) {
+          gl.useProgram(glProgram);
+          gl.uniform1f(glUniforms.uYaw, cam.yaw);
+          gl.uniform1f(glUniforms.uPitch, cam.pitch);
+          gl.uniform1f(glUniforms.uTanHalfFovY, tanHalfFovY);
+          gl.uniform1f(glUniforms.uAspect, aspect);
+          gl.uniform1f(glUniforms.uVertSpan, panoMeta.verticalSpanRad);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        } else {
+          renderFallback2DPanorama();
+        }
+
+        // 2D-Overlay: Gefundene Spots & Test-Markierungen zeichnen
+        for (let i = 0; i < spots.length; i++) {
+          const sp = spots[i];
+          if (!sp.found && !debugMode) continue;
+
+          const pos = panoramaUVToScreen(sp.u, sp.v, sp.r);
+          if (!pos) continue;
+
+          if (sp.found) {
+            if (sp.foundAnim > 0) {
+              sp.foundAnim = Math.max(0, sp.foundAnim - dt * 2.2);
+            }
+            const pulse = 1 + Math.sin(sp.foundAnim * Math.PI) * 0.35;
+            const radius = pos.rPx * pulse;
+
+            octx.save();
+            octx.strokeStyle = "#8ef0c2";
+            octx.lineWidth = 4;
+            octx.shadowColor = "rgba(39, 174, 96, 0.9)";
+            octx.shadowBlur = 14;
+            octx.beginPath();
+            octx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+            octx.stroke();
+
+            octx.fillStyle = "rgba(39, 174, 96, 0.24)";
+            octx.fill();
+            octx.restore();
+          } else if (debugMode) {
+            // Test-Markierung auf dem Platzhalter-Bild
+            octx.save();
+            octx.strokeStyle = "#ffd875";
+            octx.lineWidth = 2.5;
+            octx.setLineDash([6, 5]);
+            octx.beginPath();
+            octx.arc(pos.x, pos.y, pos.rPx, 0, Math.PI * 2);
+            octx.stroke();
+            octx.setLineDash([]);
+
+            octx.fillStyle = "rgba(15, 25, 38, 0.85)";
+            octx.beginPath();
+            octx.arc(pos.x, pos.y, 12, 0, Math.PI * 2);
+            octx.fill();
+
+            octx.fillStyle = "#ffe599";
+            octx.font = "900 12px system-ui, sans-serif";
+            octx.textAlign = "center";
+            octx.textBaseline = "middle";
+            octx.fillText(String(sp.id), pos.x, pos.y);
+            octx.restore();
+          }
+        }
+
+        // Kurzer roter Tipp-Kreis bei Fehlklick
+        for (let r = missRipples.length - 1; r >= 0; r--) {
+          const rip = missRipples[r];
+          rip.life -= dt * 2.6;
+          if (rip.life <= 0) {
+            missRipples.splice(r, 1);
+            continue;
+          }
+          const rad = (1 - rip.life) * 28 + 8;
+          octx.save();
+          octx.strokeStyle = `rgba(255, 92, 92, ${rip.life.toFixed(2)})`;
+          octx.lineWidth = 3;
+          octx.beginPath();
+          octx.arc(rip.x, rip.y, rad, 0, Math.PI * 2);
+          octx.stroke();
+          octx.restore();
+        }
+      }
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+        renderScene(dt);
+        requestAnimationFrame(loop);
+      }
+
+      resizeViewer();
+      updateFoundHud(false);
+      updateZoomButtonsState();
+      window.addEventListener("resize", resizeViewer);
+      if (introFinished) requestAnimationFrame(loop);
+
+      if (window.AllesKlausGameFrame) {
+        window.AllesKlausGameFrame.setHeader(
+          SPOT_GAME_CONFIG.gameTitle,
+          SPOT_GAME_CONFIG.tutorialText
+        );
+      }
+    })();
+  </script>
+
+  <!-------- COPY START -------->
+  <script>
+  window.PAGE_ASSETS = [
+    "assets/click-to-start.png",
+    "assets/icon-settings.png",
+    "assets/icon-home.png",
+    "assets/frame-wood-side.png",
+    "assets/frame-wood-bottom.png",
+    "assets/frame-snow-top.png",
+    "assets/sfx-menu-button-click.mp3",
+    "assets/sfx-menu-button-click-error.mp3",
+    "assets/sfx-checkpoint.mp3",
+    "assets/sfx-home-hold-3s.mp3",
+    "assets/sfx-check-win.mp3",
+    "assets/sfx-game-preview.mp3",
+    "assets/game-360-spot-square.png",
+    "assets/music-360-spot.mp3",
+    "assets/music-sterne-glitzern.mp3",
+    "assets/settings-box.png",
+    "assets/panorama-placeholder.jpg"
+  ];
+  </script>
+
+  <script>
+    (function setupLoadingGate() {
+      const loadingEl = document.getElementById("akLoadingScreen");
+      const MAX_WAIT_MS = 7000;
+      const FADE_MS = 350;
+      let dismissed = false;
+      let hardCapTimer = null;
+      let fadeFallbackTimer = null;
+      let transitionEndHandler = null;
+      const loadingMessages = [
+        "Inhalt wird gesucht...",
+        "Server wird wach...",
+        "Pixel werden sortiert...",
+        "Code wird gezaubert...",
+        "Cookies werden gebacken...",
+        "Daten werden geordnet...",
+        "Staub wird gewischt...",
+        "Schrift wird hübsch...",
+        "Bugs werden gejagt..."
+      ];
+      const loadingMessageEl = document.getElementById("akLoadingMessage");
+      let currentMessageIndex = Math.floor(Math.random() * loadingMessages.length);
+      let messageIntervalId = null;
+
+      if (loadingMessageEl) {
+        loadingMessageEl.textContent = loadingMessages[currentMessageIndex];
+        messageIntervalId = window.setInterval(function () {
+          let nextMessageIndex = Math.floor(Math.random() * loadingMessages.length);
+          if (nextMessageIndex === currentMessageIndex) {
+            nextMessageIndex = (nextMessageIndex + 1) % loadingMessages.length;
+          }
+          currentMessageIndex = nextMessageIndex;
+          loadingMessageEl.textContent = loadingMessages[currentMessageIndex];
+        }, 5000);
+      }
+
+      function finalizeDismiss() {
+        if (dismissed) return;
+        dismissed = true;
+        window.clearTimeout(hardCapTimer);
+        window.clearTimeout(fadeFallbackTimer);
+        window.clearInterval(messageIntervalId);
+        if (loadingEl) {
+          if (transitionEndHandler) {
+            loadingEl.removeEventListener("transitionend", transitionEndHandler);
+            transitionEndHandler = null;
+          }
+          loadingEl.classList.add("is-hidden");
+          loadingEl.style.display = "none";
+          loadingEl.setAttribute("aria-hidden", "true");
+        }
+        window.dispatchEvent(new CustomEvent("ak:loading-dismissed"));
+      }
+
+      function dismissLoadingScreen() {
+        if (dismissed) return;
+        window.clearTimeout(hardCapTimer);
+        if (!loadingEl) {
+          finalizeDismiss();
+          return;
+        }
+        loadingEl.classList.add("is-hiding");
+        loadingEl.style.opacity = "0";
+        loadingEl.style.pointerEvents = "none";
+        transitionEndHandler = function (event) {
+          if (event.target !== loadingEl) return;
+          loadingEl.removeEventListener("transitionend", transitionEndHandler);
+          transitionEndHandler = null;
+          finalizeDismiss();
+        };
+        loadingEl.addEventListener("transitionend", transitionEndHandler);
+        fadeFallbackTimer = window.setTimeout(finalizeDismiss, FADE_MS + 140);
+      }
+
+      function waitForWindowLoad() {
+        if (document.readyState === "complete") return Promise.resolve();
+        return new Promise(function (resolve) {
+          window.addEventListener("load", resolve, { once: true });
+        });
+      }
+
+      function waitForGameAssets() {
+        const assets = Array.isArray(window.PAGE_ASSETS) ? window.PAGE_ASSETS : [];
+        const imagePromises = assets
+          .filter(function (src) {
+            return /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(src);
+          })
+          .map(function (src) {
+            return new Promise(function (resolve) {
+              const img = new Image();
+              img.onload = img.onerror = resolve;
+              img.src = src;
+            });
+          });
+        return Promise.all([
+          waitForWindowLoad(),
+          Promise.allSettled(imagePromises)
+        ]);
+      }
+
+      const hardCapPromise = new Promise(function (resolve) {
+        hardCapTimer = window.setTimeout(resolve, MAX_WAIT_MS);
+      });
+      Promise.race([waitForGameAssets(), hardCapPromise]).then(dismissLoadingScreen);
+
+      window.addEventListener("pageshow", function (event) {
+        if (event.persisted && !dismissed) finalizeDismiss();
+      });
+    })();
+  </script>
+
+  <div id="screenFadeBlack" aria-hidden="true"></div>
+
+  <script src="settings.js" defer></script>
+  <script src="script.js" defer></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-drag: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+  <!-------- COPY END -------->
+</body>
+</html>
