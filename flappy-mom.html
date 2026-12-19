@@ -3,8 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.json" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Alles Klaus!" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="theme-color" content="#0d1620" />
   <title>Alles Klaus! – Flappy Mom</title>
 
@@ -1381,11 +1386,10 @@
       attachFallback(document.getElementById("winGameSquareImg"), introSquareFallback);
 
       // =========================================================
-      // 2. AUDIO-HELFER (LAG-FREIER POOL FÜR FLÜGEL-SFX) & FADE
+      // 2. AUDIO-HELFER & FADE
       // =========================================================
       const SFX_CLICK_SRC = "assets/sfx-menu-button-click.mp3";
       const SFX_ERROR_SRC = "assets/sfx-menu-button-click-error.mp3";
-      const SFX_FLAP_SRC = "assets/sfx-flap.mp3";
       const SFX_CRASH_SRC = "assets/sfx-check-wrong.mp3";
       const SFX_CHECK_WIN_SRC = "assets/sfx-check-win.mp3";
       const SFX_STAR_SRC = "assets/sfx-checkpoint.mp3";
@@ -1403,15 +1407,6 @@
       sfxStarTemplate.preload = "auto";
       const sfxStartTemplate = new Audio(SFX_START_SRC);
       sfxStartTemplate.preload = "auto";
-
-      // Vorgeladener Audio-Pool für schnelles, ruckelfreies Flattern ohne cloneNode()-Lag
-      const flapAudioPool = [];
-      let flapPoolIndex = 0;
-      for (let i = 0; i < 4; i++) {
-        const a = new Audio(SFX_FLAP_SRC);
-        a.preload = "auto";
-        flapAudioPool.push(a);
-      }
 
       const bgmAudio = new Audio(FLAPPY_CONFIG.bgmSrc);
       bgmAudio.loop = true;
@@ -1456,20 +1451,6 @@
         sound.muted = false;
         sound.volume = vol;
         sound.currentTime = 0;
-        sound.play().catch(function () {});
-      }
-
-      function playFlapSfx() {
-        if (!introFinished || levelWon || awaitingStart) return;
-        const vol = getCurrentSfxVolume();
-        if (vol <= 0 || flapAudioPool.length === 0) return;
-        const sound = flapAudioPool[flapPoolIndex % flapAudioPool.length];
-        flapPoolIndex += 1;
-        sound.muted = false;
-        sound.volume = vol;
-        try {
-          sound.currentTime = 0;
-        } catch (_) {}
         sound.play().catch(function () {});
       }
 
@@ -2298,7 +2279,6 @@
         bird.vy = -415;
         bird.flapTimer = 0.34;
         bird.flapCycle = 0;
-        playFlapSfx();
       }
 
       function triggerCrashAndRestart() {
@@ -2809,7 +2789,6 @@
     "assets/frame-snow-top.png",
     "assets/sfx-menu-button-click.mp3",
     "assets/sfx-menu-button-click-error.mp3",
-    "assets/sfx-flap.mp3",
     "assets/sfx-home-hold-3s.mp3",
     "assets/sfx-checkpoint.mp3",
     "assets/sfx-start-flappy.mp3",
