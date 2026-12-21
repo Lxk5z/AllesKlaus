@@ -1223,7 +1223,7 @@
     <section class="tutorial-box" aria-label="Spielanleitung">
       <div class="tutorial-box__label">TUTORIAL</div>
       <div class="tutorial-box__text" id="tutorialText">
-        Leise = Stehen  •  Normal = Gehen  •  Laut = vorwärts Springen     -     Erreiche alle 3 Checkpoints bis ins Ziel!
+        Leise = Stehen  •  Normal = Gehen  •  Laut = vorwärts Springen     -     Erreicht alle 3 Checkpoints bis ins Ziel!
       </div>
     </section>
   </footer>
@@ -1818,8 +1818,10 @@
           return;
         }
         const baseVol = getCurrentMusicVolume();
-        const duckFactor = micEnabled ? 0.22 : 1;
-        const vol = baseVol * duckFactor;
+        const isIPad = /iPad/i.test(navigator.userAgent) ||
+          (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+        const duckFactor = micEnabled ? (isIPad ? 0.65 : 0.55) : 1;
+        const vol = Math.min(1, baseVol * duckFactor);
         bgmAudio.volume = vol;
         bgmAudio.muted = vol <= 0;
 
@@ -2277,9 +2279,13 @@
 
       let audioCtx = null;
       let analyser = null;
+      let micGainNode = null;
       let micStream = null;
       let micDataArray = null;
       let micEnabled = false;
+      const isIPadMic = /iPad/i.test(navigator.userAgent) ||
+        (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+      const micInputBoost = isIPadMic ? 3.6 : 1.4;
       
 
       // Grundrauschen (Noise Floor) + Kalibrierung
@@ -2333,10 +2339,13 @@
             await audioCtx.resume();
           }
           const source = audioCtx.createMediaStreamSource(micStream);
+          micGainNode = audioCtx.createGain();
+          micGainNode.gain.value = micInputBoost;
           analyser = audioCtx.createAnalyser();
           analyser.fftSize = 1024;
           analyser.smoothingTimeConstant = 0.45;
-          source.connect(analyser);
+          source.connect(micGainNode);
+          micGainNode.connect(analyser);
           micDataArray = new Uint8Array(analyser.frequencyBinCount);
           micEnabled = true;
           syncMusicVolumeAndPlayback();
@@ -2400,15 +2409,16 @@
               calibratingSecRemaining = 0;
               const avg = calibrationSamples.length
                 ? calibrationSamples.reduce((a, b) => a + b, 0) / calibrationSamples.length
-                : 0.015;
-              noiseFloorRms = Math.min(0.18, Math.max(0.006, avg * 1.35 + 0.005));
+                : 0.01;
+              noiseFloorRms = Math.min(0.06, Math.max(0.003, avg * 1.15 + 0.003));
               if (micStatusLabel) micStatusLabel.textContent = "🎙️ Mikrofon aktiv";
             }
           }
 
           const adjusted = Math.max(0, signal - noiseFloorRms);
-          // Feinfühlige Kurve: normale Sprache landet gut zwischen ~0.20 und ~0.58, lautes Rufen/Singen darüber
-          micVol = Math.min(1, Math.pow(adjusted * 4.6, 0.82));
+          // Feinfühlige Kurve mit iPad-Boost, damit Rufen sauber in den Sprung-Bereich kommt
+          const curveGain = isIPadMic ? 9.5 : 5.2;
+          micVol = Math.min(1, Math.pow(adjusted * curveGain, 0.72));
         }
         return micVol;
       }
