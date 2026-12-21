@@ -1693,9 +1693,9 @@
       <div class="final-win-games-row" aria-label="Abgeschlossene Spiele">
         <div class="final-win-game-chip"><span class="final-win-game-chip__num">Spiel 1 ✓</span><span class="final-win-game-chip__name">Bilder ordnen</span></div>
         <div class="final-win-game-chip"><span class="final-win-game-chip__num">Spiel 2 ✓</span><span class="final-win-game-chip__name">Alex Scream</span></div>
-        <div class="final-win-game-chip"><span class="final-win-game-chip__num">Spiel 3 ✓</span><span class="final-win-game-chip__name">Find Wrong Item</span></div>
+        <div class="final-win-game-chip"><span class="final-win-game-chip__num">Spiel 3 ✓</span><span class="final-win-game-chip__name">3 Fremde Dinge</span></div>
         <div class="final-win-game-chip"><span class="final-win-game-chip__num">Spiel 4 ✓</span><span class="final-win-game-chip__name">Flappy Mom</span></div>
-        <div class="final-win-game-chip"><span class="final-win-game-chip__num">Spiel 5 ✓</span><span class="final-win-game-chip__name">Find Mistakes</span></div>
+        <div class="final-win-game-chip"><span class="final-win-game-chip__num">Spiel 5 ✓</span><span class="final-win-game-chip__name">360° Fehler</span></div>
         <div class="final-win-game-chip"><span class="final-win-game-chip__num">Spiel 6 ✓</span><span class="final-win-game-chip__name">Catch Food</span></div>
       </div>
 
@@ -1743,7 +1743,7 @@
         nextFreeUrl: "index.html?game-choose",
 
         roundDurationSec: 30,
-        targetScore: 25,
+        targetScore: 30,
         playerSpeedPxPerSec: 520,
 
         // Gewichtung der fallenden Items: Früchte häufig, Verfaultes mittel, Bomben am seltensten
@@ -2016,16 +2016,29 @@
         CATCH_GAME_CONFIG.finalWinSfxSrc
       ].forEach(preloadSfxBuffer);
 
+      function normalizeAudioUrl(url) {
+        if (!url) return "";
+        try {
+          return new URL(url, window.location.href).href;
+        } catch (_) {
+          return String(url);
+        }
+      }
+
       function playSfx(templateAudio, options) {
         const vol = getCurrentSfxVolume();
-        if (vol <= 0) return;
+        if (vol <= 0 || !templateAudio) return;
 
         const opts = options || {};
-        const src = (templateAudio && templateAudio.currentSrc) || (templateAudio && templateAudio.src) || "";
+        const rawSrc = templateAudio.currentSrc || templateAudio.src || opts.fallbackSrc || "";
+        const src = normalizeAudioUrl(rawSrc);
         const ctxAudio = getSfxAudioContext();
         const cachedBuf = src ? sfxBufferCache.get(src) : null;
 
         if (ctxAudio && cachedBuf) {
+          if (ctxAudio.state === "suspended") {
+            ctxAudio.resume().catch(function () {});
+          }
           try {
             const source = ctxAudio.createBufferSource();
             const gain = ctxAudio.createGain();
@@ -2041,6 +2054,16 @@
         if (src) preloadSfxBuffer(src);
         if (opts.skipFallbackIfUncached) return;
 
+        if (opts.reuseElement) {
+          try {
+            templateAudio.muted = false;
+            templateAudio.volume = vol;
+            templateAudio.currentTime = 0;
+            templateAudio.play().catch(function () {});
+          } catch (_) {}
+          return;
+        }
+
         const sound = templateAudio.cloneNode();
         sound.muted = false;
         sound.volume = vol;
@@ -2053,7 +2076,10 @@
         const now = performance.now();
         if (now - lastFruitSfxTime < 90) return;
         lastFruitSfxTime = now;
-        playSfx(sfxFruitTemplate, { skipFallbackIfUncached: true });
+        playSfx(sfxFruitTemplate, {
+          fallbackSrc: CATCH_GAME_CONFIG.fruitSfxSrc,
+          reuseElement: true
+        });
       }
       function playRottenSfx() { playSfx(sfxRottenTemplate); }
       function playBombSfx() { playSfx(sfxBombTemplate); }
