@@ -26,7 +26,8 @@
       background: #0d1620;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #ffffff;
-      touch-action: manipulation;
+      touch-action: none;
+      -webkit-text-size-adjust: 100%;
     }
 
     /* =========================================================
@@ -2733,11 +2734,19 @@
         }
       }
 
+      canvasEl.addEventListener("touchstart", function (event) {
+        if (event.cancelable) {
+          event.preventDefault();
+        }
+      }, { passive: false });
+
       canvasEl.addEventListener("pointerdown", function (event) {
         if (event.pointerType === "mouse" && event.button !== 0) return;
-        event.preventDefault();
+        if (event.cancelable) {
+          event.preventDefault();
+        }
         triggerFlap();
-      });
+      }, { passive: false });
 
       window.addEventListener("keydown", function (event) {
         if (event.code === "Space" || event.code === "ArrowUp" || event.code === "KeyW") {
