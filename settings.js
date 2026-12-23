@@ -87,8 +87,6 @@
   function injectStyles() {
     if (document.getElementById("ak-settings-style")) return;
 
-    const innerLeftPct = (((BOX_NATIVE_WIDTH - INNER_NATIVE_WIDTH) / 2) / BOX_NATIVE_WIDTH) * 100;
-    const innerTopPct = (((BOX_NATIVE_HEIGHT - INNER_NATIVE_HEIGHT) / 2) / BOX_NATIVE_HEIGHT) * 100;
     const innerWidthPct = (INNER_NATIVE_WIDTH / BOX_NATIVE_WIDTH) * 100;
     const innerHeightPct = (INNER_NATIVE_HEIGHT / BOX_NATIVE_HEIGHT) * 100;
 
@@ -165,14 +163,14 @@
         height: ${innerHeightPct.toFixed(4)}%;
         display: flex;
         flex-direction: column;
-        justify-content: flex-start;
+        justify-content: space-between;
         padding: 3% 4%;
         color: #ffffff;
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
 
       #ak-settings-title {
-        margin: 0 0 6% 0;
+        margin: 0 0 3% 0;
         text-align: center;
         font-size: clamp(20px, 3.8cqw, 38px);
         font-weight: 800;
@@ -262,6 +260,43 @@
         color: #ffd875;
         text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
         font-variant-numeric: tabular-nums;
+      }
+
+      .ak-settings-actions {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        margin-top: clamp(10px, 2cqw, 18px);
+      }
+
+      #ak-reload-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: clamp(42px, 6.2cqw, 58px);
+        padding: 0 clamp(22px, 4cqw, 38px);
+        border: 2.5px solid #ffb3b3;
+        border-radius: 16px;
+        background: linear-gradient(180deg, #e53935 0%, #b71c1c 100%);
+        color: #ffffff;
+        font-family: inherit;
+        font-size: clamp(15px, 2.5cqw, 24px);
+        font-weight: 900;
+        letter-spacing: 0.02em;
+        line-height: 1;
+        cursor: pointer;
+        touch-action: manipulation;
+        box-shadow:
+          0 6px 16px rgba(0, 0, 0, 0.45),
+          inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        transition: transform 85ms ease, filter 85ms ease;
+      }
+
+      #ak-reload-btn:active,
+      #ak-reload-btn.is-pressed {
+        transform: translateY(2px) scale(0.96);
+        filter: brightness(0.9);
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -371,6 +406,17 @@
     };
   }
 
+  function reloadCurrentPage() {
+    playClickSfx();
+    window.setTimeout(function () {
+      try {
+        window.location.replace(window.location.href);
+      } catch (_) {
+        window.location.reload();
+      }
+    }, 90);
+  }
+
   let backdropEl = null;
   let musicSliderApi = null;
   let sfxSliderApi = null;
@@ -434,8 +480,42 @@
     list.appendChild(musicSliderApi.element);
     list.appendChild(sfxSliderApi.element);
 
+    const actions = document.createElement("div");
+    actions.className = "ak-settings-actions";
+
+    const reloadBtn = document.createElement("button");
+    reloadBtn.type = "button";
+    reloadBtn.id = "ak-reload-btn";
+    reloadBtn.textContent = "↻ Reload";
+    reloadBtn.setAttribute("aria-label", "Seite neu laden");
+
+    let pressTimer = null;
+    reloadBtn.addEventListener("pointerdown", function (event) {
+      event.stopPropagation();
+      window.clearTimeout(pressTimer);
+      reloadBtn.classList.add("is-pressed");
+    });
+
+    function clearPress() {
+      window.clearTimeout(pressTimer);
+      pressTimer = window.setTimeout(function () {
+        reloadBtn.classList.remove("is-pressed");
+      }, 110);
+    }
+
+    reloadBtn.addEventListener("pointerup", clearPress);
+    reloadBtn.addEventListener("pointercancel", clearPress);
+    reloadBtn.addEventListener("pointerleave", clearPress);
+    reloadBtn.addEventListener("click", function (event) {
+      event.stopPropagation();
+      reloadCurrentPage();
+    });
+
+    actions.appendChild(reloadBtn);
+
     inner.appendChild(title);
     inner.appendChild(list);
+    inner.appendChild(actions);
 
     frame.appendChild(boxImg);
     frame.appendChild(inner);
@@ -521,25 +601,22 @@
     }
   };
 
-
-  
   const SFX_NORMAL_CLICK_SRC = "assets/sfx-button-click.mp3";
   const sfxNormalClickTemplate = new Audio(SFX_NORMAL_CLICK_SRC);
-      sfxNormalClickTemplate.preload = "auto";
+  sfxNormalClickTemplate.preload = "auto";
   function getCurrentSfxVolume() {
-        return window.AllesKlausSettings ? window.AllesKlausSettings.getSfxVolume() : 0.9;
-      }
+    return window.AllesKlausSettings ? window.AllesKlausSettings.getSfxVolume() : 0.9;
+  }
 
   function playSfx(templateAudio) {
-        const vol = getCurrentSfxVolume();
-        if (vol <= 0) return;
-        const sound = templateAudio.cloneNode();
-        sound.volume = vol;
-        sound.currentTime = 0;
-        sound.play().catch(function () {});
-      }
+    const vol = getCurrentSfxVolume();
+    if (vol <= 0) return;
+    const sound = templateAudio.cloneNode();
+    sound.volume = vol;
+    sound.currentTime = 0;
+    sound.play().catch(function () {});
+  }
   function playClickSfx() {
-        playSfx(sfxNormalClickTemplate);
-      }
-
+    playSfx(sfxNormalClickTemplate);
+  }
 })();
