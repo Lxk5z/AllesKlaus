@@ -1966,23 +1966,59 @@
 
       const sfxBufferCache = new Map();
       const sfxLoadingUrls = new Set();
+      const sfxFallbackPools = new Map();
       let sfxAudioCtx = null;
       let lastFruitSfxTime = 0;
+      let lastCtxResumeAttempt = 0;
 
       function getSfxAudioContext() {
         const Ctx = window.AudioContext || window.webkitAudioContext;
         if (!Ctx) return null;
         if (!sfxAudioCtx) {
           try {
-            sfxAudioCtx = new Ctx();
+            sfxAudioCtx = new Ctx({ latencyHint: "interactive" });
+            sfxAudioCtx.addEventListener("statechange", function () {
+              if (sfxAudioCtx && sfxAudioCtx.state !== "running") {
+                const now = performance.now();
+                if (now - lastCtxResumeAttempt > 250) {
+                  lastCtxResumeAttempt = now;
+                  sfxAudioCtx.resume().catch(function () {});
+                }
+              }
+            });
           } catch (_) {
             return null;
           }
         }
-        if (sfxAudioCtx.state === "suspended") {
-          sfxAudioCtx.resume().catch(function () {});
+        if (sfxAudioCtx.state !== "running") {
+          const now = performance.now();
+          if (now - lastCtxResumeAttempt > 250) {
+            lastCtxResumeAttempt = now;
+            sfxAudioCtx.resume().catch(function () {});
+          }
         }
         return sfxAudioCtx;
+      }
+
+      function playHtmlAudioFallback(templateAudio, src, vol) {
+        if (!src) return;
+        let pool = sfxFallbackPools.get(src);
+        if (!pool) {
+          pool = Array.from({ length: 4 }, function () {
+            const el = templateAudio ? templateAudio.cloneNode() : new Audio(src);
+            el.preload = "auto";
+            return el;
+          });
+          sfxFallbackPools.set(src, pool);
+        }
+
+        const freeEl = pool.find(function (el) { return el.paused || el.ended; }) || pool[0];
+        try {
+          freeEl.muted = false;
+          freeEl.volume = vol;
+          freeEl.currentTime = 0;
+          freeEl.play().catch(function () {});
+        } catch (_) {}
       }
 
       function preloadSfxBuffer(url) {
@@ -2035,10 +2071,7 @@
         const ctxAudio = getSfxAudioContext();
         const cachedBuf = src ? sfxBufferCache.get(src) : null;
 
-        if (ctxAudio && cachedBuf) {
-          if (ctxAudio.state === "suspended") {
-            ctxAudio.resume().catch(function () {});
-          }
+        if (ctxAudio && ctxAudio.state === "running" && cachedBuf) {
           try {
             const source = ctxAudio.createBufferSource();
             const gain = ctxAudio.createGain();
@@ -2054,21 +2087,7 @@
         if (src) preloadSfxBuffer(src);
         if (opts.skipFallbackIfUncached) return;
 
-        if (opts.reuseElement) {
-          try {
-            templateAudio.muted = false;
-            templateAudio.volume = vol;
-            templateAudio.currentTime = 0;
-            templateAudio.play().catch(function () {});
-          } catch (_) {}
-          return;
-        }
-
-        const sound = templateAudio.cloneNode();
-        sound.muted = false;
-        sound.volume = vol;
-        sound.currentTime = 0;
-        sound.play().catch(function () {});
+        playHtmlAudioFallback(templateAudio, src, vol);
       }
 
       function playMenuClickSfx() { playSfx(sfxClickTemplate); }
@@ -2077,8 +2096,7 @@
         if (now - lastFruitSfxTime < 90) return;
         lastFruitSfxTime = now;
         playSfx(sfxFruitTemplate, {
-          fallbackSrc: CATCH_GAME_CONFIG.fruitSfxSrc,
-          reuseElement: true
+          fallbackSrc: CATCH_GAME_CONFIG.fruitSfxSrc
         });
       }
       function playRottenSfx() { playSfx(sfxRottenTemplate); }
@@ -2953,6 +2971,7 @@
         const pressOn = function (event) {
           if (event.button !== undefined && event.button !== 0 && event.pointerType === "mouse") return;
           event.preventDefault();
+          getSfxAudioContext();
           unlockAndStartBgm();
           activeId = event.pointerId;
           touchHeld[dirKey] = true;
