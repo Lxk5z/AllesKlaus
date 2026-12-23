@@ -143,6 +143,35 @@
       transform: scale(0.95);
     }
 
+    .voice-sensitivity-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 12px;
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      background: rgba(14, 28, 46, 0.85);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      touch-action: manipulation;
+    }
+
+    .voice-sensitivity-slider {
+      width: 96px;
+      height: 6px;
+      accent-color: #4cd97b;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .voice-sensitivity-val {
+      min-width: 34px;
+      text-align: right;
+      color: #ffd875;
+      font-variant-numeric: tabular-nums;
+    }
+
     .checkpoint-toast {
       position: absolute;
       top: calc(10vh + 56px);
@@ -1199,9 +1228,22 @@
       </div>
 
       <div class="voice-controls-right">
+        <label class="voice-sensitivity-wrap" for="micSensitivitySlider" title="Pegel-Schwelle anpassen">
+          <span>🎚️ Pegel</span>
+          <input
+            type="range"
+            id="micSensitivitySlider"
+            class="voice-sensitivity-slider"
+            min="-100"
+            max="100"
+            step="5"
+            value="0"
+            aria-label="Mikrofon-Pegel anpassen"
+          />
+          <span class="voice-sensitivity-val" id="micSensitivityVal">0%</span>
+        </label>
         <button type="button" class="voice-mini-btn" id="btnCalibrateMic">Neu kalibrieren</button>
         <button type="button" class="voice-mini-btn" id="btnToggleMic">Mikrofon an/aus</button>
-        
       </div>
     </div>
 
@@ -2276,20 +2318,52 @@
       const voiceBarFill = document.getElementById("voiceBarFill");
       const voiceZoneBadge = document.getElementById("voiceZoneBadge");
       const btnToggleMic = document.getElementById("btnToggleMic");
+      const micSensitivitySlider = document.getElementById("micSensitivitySlider");
+      const micSensitivityVal = document.getElementById("micSensitivityVal");
 
       let audioCtx = null;
       let analyser = null;
       let micGainNode = null;
+      let micFilterNode = null;
       let micStream = null;
       let micDataArray = null;
       let micEnabled = false;
       const isIPadMic = /iPad/i.test(navigator.userAgent) ||
         (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-      const micInputBoost = isIPadMic ? 3.6 : 1.4;
-      
+      // Moderater Gain verhindert Übersteuern & Pusten-Spitzen
+      const micInputBoost = isIPadMic ? 1.85 : 1.25;
+
+      // Einstellbarer Pegel-Slider (-100 = viel empfindlicher, 0 = Mitte, +100 = man muss lauter sein)
+      let micThresholdOffset = 0;
+      try {
+        const savedSens = Number(localStorage.getItem("ak_mic_sensitivity"));
+        if (Number.isFinite(savedSens)) {
+          micThresholdOffset = Math.max(-100, Math.min(100, savedSens));
+        }
+      } catch (_) {}
+
+      if (micSensitivitySlider) {
+        micSensitivitySlider.value = String(micThresholdOffset);
+      }
+      function updateSensitivityLabel() {
+        if (!micSensitivityVal) return;
+        const prefix = micThresholdOffset > 0 ? "+" : "";
+        micSensitivityVal.textContent = `${prefix}${micThresholdOffset}%`;
+      }
+      updateSensitivityLabel();
+
+      if (micSensitivitySlider) {
+        micSensitivitySlider.addEventListener("input", function () {
+          micThresholdOffset = Number(micSensitivitySlider.value) || 0;
+          updateSensitivityLabel();
+          try {
+            localStorage.setItem("ak_mic_sensitivity", String(micThresholdOffset));
+          } catch (_) {}
+        });
+      }
 
       // Grundrauschen (Noise Floor) + Kalibrierung
-      let noiseFloorRms = 0.015;
+      let noiseFloorRms = 0.008;
       let calibratingSecRemaining = 0;
       let calibrationSamples = [];
 
@@ -2339,12 +2413,22 @@
             await audioCtx.resume();
           }
           const source = audioCtx.createMediaStreamSource(micStream);
+
+          // Hochpassfilter blockt tiefe Wind-/Pust-Geräusche (< 180 Hz), lässt Stimmen aber voll durch
+          micFilterNode = audioCtx.createBiquadFilter();
+          micFilterNode.type = "highpass";
+          micFilterNode.frequency.value = 180;
+          micFilterNode.Q.value = 0.7;
+
           micGainNode = audioCtx.createGain();
           micGainNode.gain.value = micInputBoost;
+
           analyser = audioCtx.createAnalyser();
           analyser.fftSize = 1024;
-          analyser.smoothingTimeConstant = 0.45;
-          source.connect(micGainNode);
+          analyser.smoothingTimeConstant = 0.35;
+
+          source.connect(micFilterNode);
+          micFilterNode.connect(micGainNode);
           micGainNode.connect(analyser);
           micDataArray = new Uint8Array(analyser.frequencyBinCount);
           micEnabled = true;
@@ -2409,16 +2493,18 @@
               calibratingSecRemaining = 0;
               const avg = calibrationSamples.length
                 ? calibrationSamples.reduce((a, b) => a + b, 0) / calibrationSamples.length
-                : 0.01;
-              noiseFloorRms = Math.min(0.06, Math.max(0.003, avg * 1.15 + 0.003));
+                : 0.006;
+              // Niedrigerer Deckel, damit Stimmen nie versehentlich verschluckt werden
+              noiseFloorRms = Math.min(0.028, Math.max(0.002, avg * 1.12 + 0.002));
               if (micStatusLabel) micStatusLabel.textContent = "🎙️ Mikrofon aktiv";
             }
           }
 
           const adjusted = Math.max(0, signal - noiseFloorRms);
-          // Feinfühlige Kurve mit iPad-Boost, damit Rufen sauber in den Sprung-Bereich kommt
-          const curveGain = isIPadMic ? 9.5 : 5.2;
-          micVol = Math.min(1, Math.pow(adjusted * curveGain, 0.72));
+          // Slider-Einfluss: nach links (-100) verstärkt den Pegel, nach rechts (+100) dämpft ihn
+          const sliderMultiplier = Math.pow(2.4, -micThresholdOffset / 100);
+          const curveGain = (isIPadMic ? 7.2 : 4.8) * sliderMultiplier;
+          micVol = Math.min(1, Math.pow(adjusted * curveGain, 0.78));
         }
         return micVol;
       }
